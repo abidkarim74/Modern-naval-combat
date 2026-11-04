@@ -161,3 +161,39 @@ test('fractional, invalid and oversized inputs remain bounded and finite', () =>
     assert.ok(Math.abs(length(scaledAxis.state.direction) - 1) < 1e-12);
   }
 });
+
+test('radar target lock guides missile to target coordinate and detonates on impact', () => {
+  const target = { x: 800, y: 15, z: 1200 };
+  const missile = new CruiseMissileSimulation(launch({
+    headingRadians: 0,
+    target,
+  }));
+  advance(missile, 1);
+  assert.equal(missile.state.phase, 'boost');
+  advance(missile, 3);
+  assert.equal(missile.state.phase, 'turn');
+  advance(missile, 3);
+  assert.equal(missile.state.phase, 'cruise');
+
+  // Verify bearing toward target (800, 1200) from (0, 0) is ~0.588 rad
+  const targetAngle = Math.atan2(800, 1200);
+  const missileHeading = Math.atan2(missile.state.direction.x, missile.state.direction.z);
+  assert.ok(Math.abs(missileHeading - targetAngle) < 0.15, 'missile should align course toward target');
+
+  // Advance flight until terminal dive and impact detonation
+  let detonated = false;
+  for (let i = 0; i < 20 * 120; i++) {
+    missile.update(1 / 120);
+    if (missile.state.phase === 'detonated') {
+      detonated = true;
+      break;
+    }
+  }
+  assert.ok(detonated, 'missile should reach target and detonate');
+  const finalDistance = Math.hypot(
+    missile.state.position.x - target.x,
+    missile.state.position.y - target.y,
+    missile.state.position.z - target.z,
+  );
+  assert.ok(finalDistance < 25, 'detonation should occur within target impact radius');
+});

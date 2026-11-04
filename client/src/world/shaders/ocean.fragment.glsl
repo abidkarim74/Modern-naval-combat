@@ -15,6 +15,12 @@ uniform vec3 boatPosition;
 uniform float boatHeading;
 uniform float boatSpeed;
 uniform float boatYawRate;
+#ifndef WAKE_SURFACE
+uniform vec3 escortPosition0;
+uniform vec3 escortPosition1;
+uniform vec3 escortPosition2;
+uniform vec3 escortPosition3;
+#endif
 uniform vec3 islandCenter;
 uniform vec3 islandRadii;
 uniform vec4 lagoonShape;
@@ -46,6 +52,54 @@ float hullDistance(vec2 hullXZ) {
   return length(max(edge, vec2(0.0))) + min(max(edge.x, edge.y), 0.0);
 }
 
+float singleShipFoam(vec2 p, vec2 posXZ) {
+  vec2 shipDelta = p - posXZ;
+  float speedFactor = smoothstep(0.4, 12.0, abs(boatSpeed));
+  if (speedFactor <= 0.001 || length(shipDelta) >= 580.0) {
+    return 0.0;
+  }
+  float movementHeading = boatHeading + (boatSpeed < 0.0 ? 3.14159265 : 0.0);
+  vec2 shipForward = vec2(sin(movementHeading), cos(movementHeading));
+  vec2 shipRight = vec2(cos(boatHeading), -sin(boatHeading));
+  float shipAlong = dot(shipDelta, shipForward);
+  float shipAcross = dot(shipDelta, shipRight);
+  float foamWidth = max(64.0, 24.0 + max(-shipAlong, 0.0) * 0.24);
+  if (shipAlong >= 110.0 || shipAlong <= -560.0 || abs(shipAcross) >= foamWidth) {
+    return 0.0;
+  }
+  float shipHalfBeam = max(0.3, 8.5 * (1.0 - smoothstep(25.0, 78.0, shipAlong)));
+  vec2 hullFlow = vec2(abs(shipAcross) * 0.8, shipAlong * 0.35 + time * abs(boatSpeed) * 0.48);
+  float froth = noise(hullFlow * 0.75);
+#if WATER_DETAIL_LEVEL > 0
+  froth = froth * 0.6 + noise(hullFlow * 2.4) * 0.4;
+#endif
+  float bubbles = smoothstep(0.25, 0.68, froth);
+  float turnBias = clamp(1.0 + sign(shipAcross) * boatYawRate * abs(boatSpeed) * 0.8, 0.7, 1.35);
+  float alongSquared = (shipAlong / 75.0) * (shipAlong / 75.0);
+  float shoulderEnvelope = gaussian((abs(shipAcross) - shipHalfBeam) / 4.8)
+    * exp(-alongSquared * alongSquared * alongSquared * alongSquared);
+  float bowEnvelope = gaussian((shipAlong - 77.0) / 9.0) * gaussian(shipAcross / 10.0);
+  float bowFoam = bowEnvelope * smoothstep(0.3, 0.74, noise(shipDelta * 0.62 + vec2(time * 0.85, -time * 0.47)));
+  float sideFoam = shoulderEnvelope * (0.22 + bubbles * 0.78) * turnBias;
+  float bowDistance = clamp(77.0 - shipAlong, 0.0, 120.0);
+  float bowV = gaussian((abs(shipAcross) - (1.0 + bowDistance * 0.39)) / (1.5 + bowDistance * 0.028))
+    * smoothstep(-35.0, 18.0, shipAlong) * (1.0 - smoothstep(74.0, 80.0, shipAlong)) * exp(-bowDistance / 100.0);
+  float sternDistance = max(-shipAlong - 78.0, 0.0);
+  float sternNoise = noise(vec2(shipAlong * 0.19 + time * 0.35, shipAcross * 0.3 - time * 0.12));
+  float sternEnvelope = smoothstep(72.0, 82.0, -shipAlong) * exp(-sternDistance / 120.0)
+    * gaussian(shipAcross / (9.0 + sternDistance * 0.22));
+  float propDistance = abs(shipAcross) - (3.7 + sternDistance * 0.095);
+  float propWash = smoothstep(72.0, 82.0, -shipAlong) * exp(-sternDistance / 105.0)
+    * gaussian(propDistance / (2.4 + sternDistance * 0.035));
+  float bowBreakup = smoothstep(0.28, 0.72, noise(p * 0.25 + vec2(time * 0.5)));
+  float shipFoam = clamp((bowFoam * 1.15 + bowV * 0.95 * bowBreakup + sideFoam * 1.05
+    + sternEnvelope * (0.26 + 0.52 * sternNoise) + propWash * (0.35 + 0.60 * sternNoise)) * speedFactor, 0.0, 0.9);
+  shipFoam *= (1.0 - smoothstep(foamWidth - 12.0, foamWidth, abs(shipAcross)))
+    * smoothstep(-560.0, -510.0, shipAlong) * (1.0 - smoothstep(90.0, 110.0, shipAlong))
+    * (1.0 - smoothstep(520.0, 580.0, length(shipDelta)));
+  return shipFoam;
+}
+
 void main(void) {
   vec2 p = vWorldPosition.xz;
   float range = length(eyePosition - vWorldPosition);
@@ -61,21 +115,51 @@ void main(void) {
 #endif
   ripples *= detailStrength * rippleFade;
   vec2 gradient = vSurfaceSlope + ripples;
-  vec2 hullDelta = p - boatPosition.xz;
   vec2 hullForward = vec2(sin(boatHeading), cos(boatHeading));
   vec2 hullRight = vec2(cos(boatHeading), -sin(boatHeading));
+  vec2 hullDelta = p - boatPosition.xz;
   vec2 hullXZ = vec2(dot(hullDelta, hullRight), dot(hullDelta, hullForward));
   float waterlineDistance = 1000.0;
   if (abs(hullXZ.x) < 28.0 && abs(hullXZ.y) < 95.0) {
     waterlineDistance = max(0.0, hullDistance(hullXZ));
   }
+  float minHullDist = length(hullDelta);
+#ifndef WAKE_SURFACE
+  vec2 e0Delta = p - escortPosition0.xz;
+  minHullDist = min(minHullDist, length(e0Delta));
+  vec2 e0XZ = vec2(dot(e0Delta, hullRight), dot(e0Delta, hullForward));
+  if (abs(e0XZ.x) < 28.0 && abs(e0XZ.y) < 95.0) {
+    waterlineDistance = min(waterlineDistance, max(0.0, hullDistance(e0XZ)));
+  }
+
+  vec2 e1Delta = p - escortPosition1.xz;
+  minHullDist = min(minHullDist, length(e1Delta));
+  vec2 e1XZ = vec2(dot(e1Delta, hullRight), dot(e1Delta, hullForward));
+  if (abs(e1XZ.x) < 28.0 && abs(e1XZ.y) < 95.0) {
+    waterlineDistance = min(waterlineDistance, max(0.0, hullDistance(e1XZ)));
+  }
+
+  vec2 e2Delta = p - escortPosition2.xz;
+  minHullDist = min(minHullDist, length(e2Delta));
+  vec2 e2XZ = vec2(dot(e2Delta, hullRight), dot(e2Delta, hullForward));
+  if (abs(e2XZ.x) < 28.0 && abs(e2XZ.y) < 95.0) {
+    waterlineDistance = min(waterlineDistance, max(0.0, hullDistance(e2XZ)));
+  }
+
+  vec2 e3Delta = p - escortPosition3.xz;
+  minHullDist = min(minHullDist, length(e3Delta));
+  vec2 e3XZ = vec2(dot(e3Delta, hullRight), dot(e3Delta, hullForward));
+  if (abs(e3XZ.x) < 28.0 && abs(e3XZ.y) < 95.0) {
+    waterlineDistance = min(waterlineDistance, max(0.0, hullDistance(e3XZ)));
+  }
+#endif
   float restingHullBand = 1.0 - smoothstep(0.0, 9.0, waterlineDistance);
 
   // Catch the gentle waterline rise at rest as well as the moving bow and wake.
   vec3 geometricNormal = normalize(cross(dFdy(vWorldPosition), dFdx(vWorldPosition)));
   if (geometricNormal.y < 0.0) { geometricNormal = -geometricNormal; }
   vec2 geometricSlope = -geometricNormal.xz / max(geometricNormal.y, 0.2);
-  float nearHull = 1.0 - smoothstep(110.0, 320.0, length(p - boatPosition.xz));
+  float nearHull = 1.0 - smoothstep(110.0, 320.0, minHullDist);
   float displacementNormal = max(restingHullBand * 0.55,
     nearHull * smoothstep(0.4, 12.0, abs(boatSpeed)) * 0.35);
   gradient = mix(gradient, geometricSlope + ripples, displacementNormal);
@@ -193,50 +277,17 @@ void main(void) {
     color = mix(color, contactColor, contact);
   }
 
-  // Strong bubbly hull shading builds with vessel speed.
-  vec2 shipDelta = p - boatPosition.xz;
-  float speedFactor = smoothstep(0.4, 12.0, abs(boatSpeed));
-  if (speedFactor > .001 && length(shipDelta) < 580.0) {
-    float movementHeading = boatHeading + (boatSpeed < 0.0 ? 3.14159265 : 0.0);
-    vec2 shipForward = vec2(sin(movementHeading), cos(movementHeading));
-    vec2 shipRight = vec2(cos(boatHeading), -sin(boatHeading));
-    float shipAlong = dot(shipDelta, shipForward);
-    float shipAcross = dot(shipDelta, shipRight);
-    float foamWidth = max(64.0, 24.0 + max(-shipAlong, 0.0) * .24);
-    if (shipAlong < 110.0 && shipAlong > -560.0 && abs(shipAcross) < foamWidth) {
-    float shipHalfBeam = max(0.3, 8.5 * (1.0 - smoothstep(25.0, 78.0, shipAlong)));
-    vec2 hullFlow = vec2(abs(shipAcross) * 0.8, shipAlong * 0.35 + time * abs(boatSpeed) * 0.48);
-    float froth = noise(hullFlow * .75);
-#if WATER_DETAIL_LEVEL > 0
-    froth = froth * .6 + noise(hullFlow * 2.4) * .4;
+  // Strong bubbly hull shading builds with vessel speed for all 5 ships.
+  float totalShipFoam = singleShipFoam(p, boatPosition.xz);
+#ifndef WAKE_SURFACE
+  totalShipFoam = max(totalShipFoam, singleShipFoam(p, escortPosition0.xz));
+  totalShipFoam = max(totalShipFoam, singleShipFoam(p, escortPosition1.xz));
+  totalShipFoam = max(totalShipFoam, singleShipFoam(p, escortPosition2.xz));
+  totalShipFoam = max(totalShipFoam, singleShipFoam(p, escortPosition3.xz));
 #endif
-    float bubbles = smoothstep(.25, .68, froth);
-    float turnBias = clamp(1.0 + sign(shipAcross) * boatYawRate * abs(boatSpeed) * .8, .7, 1.35);
-    float alongSquared = (shipAlong / 75.0) * (shipAlong / 75.0);
-    float shoulderEnvelope = gaussian((abs(shipAcross) - shipHalfBeam) / 4.8)
-      * exp(-alongSquared * alongSquared * alongSquared * alongSquared);
-    float bowEnvelope = gaussian((shipAlong - 77.0) / 9.0) * gaussian(shipAcross / 10.0);
-    float bowFoam = bowEnvelope * smoothstep(.3, .74, noise(shipDelta * .62 + vec2(time * .85, -time * .47)));
-    float sideFoam = shoulderEnvelope * (.22 + bubbles * .78) * turnBias;
-    float bowDistance = clamp(77.0 - shipAlong, 0.0, 120.0);
-    float bowV = gaussian((abs(shipAcross) - (1.0 + bowDistance * .39)) / (1.5 + bowDistance * .028))
-      * smoothstep(-35.0, 18.0, shipAlong) * (1.0 - smoothstep(74.0, 80.0, shipAlong)) * exp(-bowDistance / 100.0);
-    float sternDistance = max(-shipAlong - 78.0, 0.0);
-    float sternNoise = noise(vec2(shipAlong * .19 + time * .35, shipAcross * .3 - time * .12));
-    float sternEnvelope = smoothstep(72.0, 82.0, -shipAlong) * exp(-sternDistance / 120.0)
-      * gaussian(shipAcross / (9.0 + sternDistance * .22));
-    float propDistance = abs(shipAcross) - (3.7 + sternDistance * .095);
-    float propWash = smoothstep(72.0, 82.0, -shipAlong) * exp(-sternDistance / 105.0)
-      * gaussian(propDistance / (2.4 + sternDistance * .035));
-    float bowBreakup = smoothstep(.28, .72, noise(p * .25 + vec2(time * .5)));
-    float shipFoam = clamp((bowFoam * 1.15 + bowV * .95 * bowBreakup + sideFoam * 1.05
-      + sternEnvelope * (.26 + .52 * sternNoise) + propWash * (.35 + .60 * sternNoise)) * speedFactor, 0.0, .9);
-    shipFoam *= (1.0 - smoothstep(foamWidth - 12.0, foamWidth, abs(shipAcross)))
-      * smoothstep(-560.0, -510.0, shipAlong) * (1.0 - smoothstep(90.0, 110.0, shipAlong))
-      * (1.0 - smoothstep(520.0, 580.0, length(shipDelta)));
+  if (totalShipFoam > 0.0) {
     vec3 shipFoamColor = mix(vec3(.93, .98, 1.0), vec3(.15, .22, .32), nightFactor);
-    color = mix(color, shipFoamColor, shipFoam);
-    }
+    color = mix(color, shipFoamColor, min(totalShipFoam, 0.9));
   }
   float haze = smoothstep(800.0, 4800.0, range);
   color = mix(color, horizon, haze);

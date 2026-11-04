@@ -1,5 +1,5 @@
-import { CruiseMissileSimulation, sampleOceanHeight } from "@naval/shared";
-import type { BoatSimulationState, CruiseMissileState, MissileFlightPhase } from "@naval/shared";
+import { CruiseMissileSimulation, sampleOceanHeight, getWorldSurfaceHeight } from "@naval/shared";
+import type { BoatSimulationState, CruiseMissileState, MissileFlightPhase, MissileVector } from "@naval/shared";
 import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
@@ -18,6 +18,7 @@ import type { GraphicsQuality } from "../game/graphicsQuality";
 import type { MissileLaunchBank, VlsLaunchCell } from "./destroyerVls";
 import { configureWeaponParticles, createWeaponSmokeTexture, createWeaponFireTexture } from "./weaponParticles";
 import { getSceneLighting } from "../world/nightLighting";
+import { MissileImpactEffects, type ImpactMedium } from "../world/MissileImpactEffects";
 
 const LAUNCH_INTERVAL_SECONDS = 3.5;
 const HATCH_OPEN_SECONDS = .34;
@@ -38,6 +39,7 @@ export interface MissileTelemetry {
 interface PendingLaunch {
   readonly cell: VlsLaunchCell;
   age: number;
+  readonly target?: MissileVector;
 }
 
 interface FlyingMissile {
@@ -85,9 +87,11 @@ export class MissileVls {
   private readonly corePaint: StandardMaterial;
   private readonly launchLight: PointLight;
   private readonly deckLight: PointLight;
+  private readonly impactEffects: MissileImpactEffects;
   private pending: PendingLaunch | null = null;
   private latest: CruiseMissileSimulation | null = null;
   private lastBank: MissileLaunchBank | null = null;
+  private latestDetonationPosition: Vector3 | null = null;
   private cooldown = 0;
   private qualityScale = .8;
   private effectDelta = 0;
@@ -101,6 +105,7 @@ export class MissileVls {
     private readonly ship: Mesh,
     private readonly cells: readonly VlsLaunchCell[],
     private readonly onIgnition: () => void,
+    private readonly onDetonation?: (position: Vector3, medium?: ImpactMedium, targetName?: string, targetId?: string) => void,
   ) {
     this.bodyPaint = this.paint("Tomahawk-airframe", new Color3(.76, .78, .75));
     this.darkPaint = this.paint("Tomahawk-nozzle-and-bands", new Color3(.15, .17, .16));
@@ -138,7 +143,12 @@ export class MissileVls {
     this.cruiseSmoke = this.createSmoke("Tomahawk-faint-cruise-exhaust", 900, this.cruiseEmissions, "cruise");
     this.fireParticles = this.createFire(false);
     this.ignitionFire = this.createFire(true);
+    this.impactEffects = new MissileImpactEffects(scene, this.smokeTexture, this.fireTexture);
     this.scene.registerBeforeRender(this.synchronizeParticleTime);
+  }
+
+  get destroyedTargetIds(): ReadonlySet<string> {
+    return this.impactEffects.destroyedTargetIds;
   }
 
   get telemetry(): MissileTelemetry {
@@ -156,12 +166,23 @@ export class MissileVls {
     return this.missiles.at(-1)?.flight.state ?? null;
   }
 
-  launch(bank: MissileLaunchBank): boolean {
+  get lastDetonationPosition(): Vector3 | null {
+    return this.latestDetonationPosition;
+  }
+
+  get activeMissilesData(): readonly { position: Vector3; phase: MissileFlightPhase }[] {
+    return this.missiles.map(m => ({
+      position: m.node.position.clone(),
+      phase: m.flight.state.phase,
+    }));
+  }
+
+  launch(bank: MissileLaunchBank, target?: MissileVector): boolean {
     if (this.cooldown > 0 || this.pending || this.missiles.length >= 12) return false;
     const cell = this.cells.find(candidate => candidate.bank === bank && !this.spentCells.has(candidate));
     if (!cell) return false;
     this.spentCells.add(cell);
-    this.pending = { cell, age: 0 };
+    this.pending = { cell, age: 0, target };
     this.hatchAges.set(cell, 0);
     this.cooldown = LAUNCH_INTERVAL_SECONDS;
     this.lastBank = bank;
@@ -190,7 +211,7 @@ export class MissileVls {
     if (this.pending) {
       this.pending.age += delta;
       if (this.pending.age >= HATCH_OPEN_SECONDS) {
-        this.ignite(this.pending.cell, shipState);
+        this.ignite(this.pending.cell, shipState, this.pending.target);
         this.pending = null;
       }
     }
@@ -260,7 +281,18 @@ export class MissileVls {
       this.emitTrail(missile, exhaust, direction, delta);
       if (burning) this.emitFire(nozzle, direction, delta, missile.node.position.y < worldDeck.y);
       missile.previousNozzle.copyFrom(exhaust);
-      if (state.phase === "expired") {
+
+      // Ground / water surface collision check
+      const surfaceY = getWorldSurfaceHeight(state.position.x, state.position.z);
+      if (state.ageSeconds > 1.8 && (state.position.y <= surfaceY + 0.5 || (state.position.y <= 0.5 && surfaceY <= 0))) {
+        state.phase = "detonated";
+        state.position.y = Math.max(state.position.y, surfaceY);
+      }
+
+      if (state.phase === "expired" || state.phase === "detonated") {
+        if (state.phase === "detonated") {
+          this.triggerDetonation(missile.node.position.clone());
+        }
         missile.node.dispose();
         this.missiles.splice(index, 1);
       }
@@ -278,6 +310,7 @@ export class MissileVls {
         this.debris.splice(index, 1);
       }
     }
+    this.impactEffects.update(delta);
     this.deckSmoke.manualEmitCount = this.deckEmissions.length;
     this.ventSmoke.manualEmitCount = this.ventEmissions.length;
     this.trailSmoke.manualEmitCount = this.trailEmissions.length;
@@ -290,6 +323,7 @@ export class MissileVls {
     this.scene.unregisterBeforeRender(this.synchronizeParticleTime);
     for (const missile of this.missiles) missile.node.dispose();
     for (const booster of this.debris) booster.mesh.dispose();
+    this.impactEffects.dispose();
     this.deckSmoke.dispose(false);
     this.ventSmoke.dispose(false);
     this.trailSmoke.dispose(false);
@@ -306,7 +340,14 @@ export class MissileVls {
     this.hatchAges.clear();
   }
 
-  private ignite(cell: VlsLaunchCell, shipState: BoatSimulationState): void {
+  private triggerDetonation(position: Vector3): void {
+    this.latestDetonationPosition = position.clone();
+    this.impactEffects.triggerImpact(position, (classified) => {
+      this.onDetonation?.(classified.position, classified.medium, classified.targetName, classified.targetId);
+    });
+  }
+
+  private ignite(cell: VlsLaunchCell, shipState: BoatSimulationState, target?: MissileVector): void {
     this.ship.computeWorldMatrix(true);
     const deck = Vector3.TransformCoordinates(cell.launchPoint, this.ship.getWorldMatrix());
     const axis = Vector3.TransformNormal(UP, this.ship.getWorldMatrix()).normalize();
@@ -314,6 +355,8 @@ export class MissileVls {
     const flight = new CruiseMissileSimulation({
       position, direction: axis, headingRadians: shipState.heading,
       inheritedVelocity: { x: shipState.velocityX, y: 0, z: shipState.velocityZ },
+      target,
+      surfaceSampler: getWorldSurfaceHeight,
     });
     const visual = this.createMissile();
     visual.node.position.copyFrom(position);
@@ -409,22 +452,22 @@ export class MissileVls {
       const angle = Math.random() * Math.PI * 2;
       const speed = 8 + Math.random() * 16;
       this.deckEmissions.push({
-        position: origin.add(new Vector3(Math.cos(angle) * .8, .2 + Math.random() * 1.1, Math.sin(angle) * .8)),
+        position: origin.add(new Vector3(Math.cos(angle) * .8, .2 + Math.random() * .85, Math.sin(angle) * .8)),
         velocity: new Vector3(Math.cos(angle) * speed, 1.5 + Math.random() * 6, Math.sin(angle) * speed),
       });
     }
     // A hot, high-pressure billow rises above the cloud rolling across the deck
-    this.ventRemainder += delta * 240 * this.qualityScale * Math.max(0, 1 - age / 2.6);
+    this.ventRemainder += delta * 240 * this.qualityScale * Math.max(0, 1 - age / 0.85);
     const vents = Math.floor(this.ventRemainder); this.ventRemainder -= vents;
     for (let index = 0; index < vents; index++) {
       const angle = Math.random() * Math.PI * 2;
       this.ventEmissions.push({
-        position: origin.add(new Vector3(Math.cos(angle) * 1.2, 1 + Math.random() * 4.2, Math.sin(angle) * 1.2)),
+        position: origin.add(new Vector3(Math.cos(angle) * 1.2, 1.5 + Math.random() * 3.8, Math.sin(angle) * 1.2)),
         velocity: new Vector3(Math.cos(angle) * (3 + Math.random() * 7), 12 + Math.random() * 16, Math.sin(angle) * (3 + Math.random() * 7)),
       });
     }
     // Fiery plume venting out of the VLS hatch
-    this.ignitionRemainder += delta * 360 * this.qualityScale * Math.max(0, 1 - age / 2.2);
+    this.ignitionRemainder += delta * 360 * this.qualityScale * Math.max(0, 1 - age / 0.55);
     const flames = Math.floor(this.ignitionRemainder); this.ignitionRemainder -= flames;
     for (let index = 0; index < flames; index++) {
       this.ignitionEmissions.push({

@@ -109,3 +109,26 @@ test('invalid or zero time does not corrupt state and nonfinite inputs settle to
   assert.equal(ship.state.speed, 0);
   assert.equal(ship.state.rudderAngleRadians, 0);
 });
+
+test('escort station keeping updates position, heading and buoyancy without corrupting state', () => {
+  const escort = new BoatSimulation();
+  escort.setInitialPose(-80, -110, 0);
+  assert.equal(escort.state.positionX, -80);
+  assert.equal(escort.state.positionZ, -110);
+  assert.equal(escort.state.previousPositionX, -80);
+  assert.equal(escort.state.previousPositionZ, -110);
+  assert.ok(Number.isFinite(escort.state.positionY));
+  assert.ok(Number.isFinite(escort.state.pitch));
+  assert.ok(Number.isFinite(escort.state.roll));
+
+  for (let i = 0; i < 120; i++) {
+    escort.updateStation(-80, -110 + (i + 1) * 0.2, 0.1, 12, 0.02, 1, 0.1, 0.05, 1 / 60);
+  }
+  assert.ok(escort.state.speed > 10);
+  assert.equal(escort.state.heading, 0.1);
+  assert.equal(escort.state.positionX, -80);
+  assert.ok(Math.abs(escort.state.positionZ - (-110 + 120 * 0.2)) < 0.001);
+  assert.ok(Number.isFinite(escort.state.positionY));
+  assert.ok(Number.isFinite(escort.state.pitch));
+  assert.ok(Number.isFinite(escort.state.roll));
+});

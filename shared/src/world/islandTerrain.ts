@@ -71,6 +71,22 @@ export function islandHeight(x: number, z: number): number {
   return height;
 }
 
+/**
+ * Surface height in world coordinates. If over the island, returns the terrain elevation.
+ * If over open water, returns 0 (nominal sea level).
+ */
+export function getWorldSurfaceHeight(worldX: number, worldZ: number): number {
+  const localX = worldX - ISLAND_CENTER.x;
+  const localZ = worldZ - ISLAND_CENTER.z;
+  const radius = Math.hypot(localX / ISLAND_RADIUS_X, localZ / ISLAND_RADIUS_Z);
+  const angle = Math.atan2(localZ / ISLAND_RADIUS_Z, localX / ISLAND_RADIUS_X);
+  const inlandDistance = islandShoreRadius(angle) - radius;
+  if (inlandDistance < 0) {
+    return 0;
+  }
+  return Math.max(0, islandHeight(localX, localZ));
+}
+
 function naturalIslandHeight(x: number, z: number): number {
   const radius = Math.hypot(x / ISLAND_RADIUS_X, z / ISLAND_RADIUS_Z);
   const angle = Math.atan2(z / ISLAND_RADIUS_Z, x / ISLAND_RADIUS_X);

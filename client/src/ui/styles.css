@@ -266,8 +266,8 @@ select { font: inherit; }
 
 .control-panel {
   bottom: 30px;
-  left: 257px;
-  right: 282px;
+  left: 286px;
+  right: 268px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -435,3 +435,527 @@ kbd {
 .install-dismiss:hover:not(:disabled) { background: rgb(234 246 246 / 8%); }
 .install-actions button:focus-visible { outline: 2px solid #65dae0; outline-offset: 3px; }
 .install-actions button:disabled { opacity: .6; cursor: default; }
+
+/* Tactical Radar & Strike Warfare Console */
+.tactical-radar-panel {
+  left: 26px;
+  bottom: 30px;
+  width: 248px;
+  padding: 12px 14px 14px;
+  border: 1px solid rgba(50, 220, 190, 0.32);
+  background: linear-gradient(155deg, rgba(7, 24, 30, 0.94), rgba(5, 17, 22, 0.90));
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5), inset 0 0 16px rgba(20, 80, 65, 0.15);
+  transition: all 180ms ease-in-out;
+}
+
+.tactical-radar-panel.is-minimized {
+  padding: 10px 14px;
+  width: 248px;
+}
+
+.radar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 9px;
+}
+
+.tactical-radar-panel.is-minimized .radar-header {
+  margin-bottom: 0;
+}
+
+.radar-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.radar-antenna-blip {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #39f5bf;
+  box-shadow: 0 0 8px #39f5bf;
+  animation: radar-blip-pulse 1.8s ease-in-out infinite;
+  flex-shrink: 0;
+}
+
+@keyframes radar-blip-pulse {
+  0%, 100% { opacity: 0.45; transform: scale(0.9); }
+  50% { opacity: 1; transform: scale(1.2); }
+}
+
+.radar-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.radar-status-pill {
+  padding: 2px 6px;
+  border-radius: 3px;
+  border: 1px solid rgba(50, 220, 190, 0.25);
+  color: #79ddc5;
+  background: rgba(30, 110, 95, 0.15);
+  font: 600 8px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.radar-status-pill.is-locked {
+  border-color: #ff8833;
+  color: #ffa355;
+  background: rgba(255, 110, 40, 0.18);
+  box-shadow: 0 0 8px rgba(255, 120, 50, 0.35);
+  animation: lock-blink 1.2s ease-in-out infinite;
+}
+
+@keyframes lock-blink {
+  0%, 100% { opacity: 0.85; }
+  50% { opacity: 1; filter: drop-shadow(0 0 4px #ff7722); }
+}
+
+.radar-minimize-btn {
+  padding: 2px 5px;
+  border: 1px solid rgba(215, 231, 236, 0.2);
+  border-radius: 3px;
+  color: #a6c2cc;
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 8px;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.radar-minimize-btn:hover {
+  color: #fff;
+  border-color: #39f5bf;
+}
+
+.radar-scope-wrapper {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  overflow: hidden;
+  box-shadow: inset 0 0 20px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(50, 220, 190, 0.25);
+  background: radial-gradient(circle at 50% 50%, #031e17 0%, #021410 65%, #010a08 100%);
+  cursor: crosshair;
+}
+
+.radar-scope-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.radar-bezel-back {
+  fill: transparent;
+}
+
+.radar-ring {
+  fill: none;
+  stroke: rgba(45, 180, 140, 0.25);
+  stroke-dasharray: 2 4;
+}
+
+.radar-outer-ring {
+  fill: none;
+  stroke: rgba(60, 230, 185, 0.65);
+  stroke-width: 1.2;
+}
+
+.radar-crosshair {
+  stroke: rgba(45, 180, 140, 0.25);
+  stroke-width: 0.9;
+}
+
+.radar-subgrid {
+  stroke: rgba(30, 130, 100, 0.14);
+  stroke-width: 0.7;
+  stroke-dasharray: 1 5;
+}
+
+.radar-island-fill {
+  fill: rgba(22, 115, 80, 0.42);
+}
+
+.radar-island-contour {
+  fill: none;
+  stroke: #3df3a5;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 3px rgba(60, 250, 170, 0.7));
+}
+
+.radar-poi-group {
+  cursor: pointer;
+}
+
+.radar-poi-dot {
+  fill: #54ffd2;
+  transition: r 120ms ease, fill 120ms ease;
+}
+
+.radar-poi-group:hover .radar-poi-dot,
+.radar-poi-group.is-locked .radar-poi-dot {
+  fill: #ffaa33;
+  r: 4.5;
+  filter: drop-shadow(0 0 4px #ff8800);
+}
+
+.radar-poi-group.is-destroyed .radar-poi-dot {
+  fill: #ff3333;
+  filter: drop-shadow(0 0 5px rgba(255, 50, 50, 0.9));
+}
+
+.radar-poi-label {
+  fill: #8bfde0;
+  font: 600 7px ui-monospace, SFMono-Regular, monospace;
+  pointer-events: none;
+  text-shadow: 0 0 3px #000;
+}
+
+.radar-poi-group.is-destroyed .radar-poi-label {
+  fill: #ff7777;
+  text-decoration: line-through;
+}
+
+.radar-strike-vector {
+  stroke: #ff7733;
+  stroke-width: 1.2;
+  stroke-dasharray: 3 3;
+  animation: strike-dash 1.2s linear infinite;
+}
+
+@keyframes strike-dash {
+  to { stroke-dashoffset: -12; }
+}
+
+.radar-airborne-missile .missile-blip {
+  fill: #ff3311;
+  filter: drop-shadow(0 0 4px #ff5500);
+}
+
+.radar-airborne-missile .missile-blip-pulse {
+  stroke: #ff5500;
+  stroke-width: 1;
+  fill: none;
+  animation: missile-pulse 1.2s ease-out infinite;
+}
+
+@keyframes missile-pulse {
+  0% { r: 3; opacity: 1; }
+  100% { r: 9; opacity: 0; }
+}
+
+.radar-airborne-missile .missile-label {
+  fill: #ffc288;
+  font: 700 7px ui-monospace, monospace;
+  text-shadow: 0 0 2px #000;
+}
+
+.radar-target-reticle .reticle-outer {
+  stroke: #ff7722;
+  stroke-width: 1.6;
+  stroke-dasharray: 4 2;
+  fill: none;
+  animation: reticle-spin 5s linear infinite;
+  transform-origin: 0 0;
+}
+
+@keyframes reticle-spin {
+  to { transform: rotate(360deg); }
+}
+
+.radar-target-reticle .reticle-core {
+  fill: #ff3b00;
+}
+
+.radar-target-reticle .reticle-arm {
+  stroke: #ff7722;
+  stroke-width: 1.2;
+}
+
+.radar-heading-line {
+  stroke: #45f7c4;
+  stroke-width: 1.3;
+}
+
+.radar-ship-symbol {
+  fill: #45f7c4;
+  filter: drop-shadow(0 0 3px #2ce4b0);
+}
+
+.radar-sweep-line {
+  stroke: rgba(65, 255, 205, 0.9);
+  stroke-width: 1.3;
+  filter: drop-shadow(0 0 3px rgba(65, 255, 205, 0.8));
+}
+
+.radar-cardinal {
+  fill: #70cfb5;
+  font: 600 8px ui-monospace, SFMono-Regular, monospace;
+  text-anchor: middle;
+}
+
+.radar-range-tag {
+  fill: #45b89a;
+  font: 500 7px ui-monospace, monospace;
+  text-anchor: middle;
+  opacity: 0.8;
+}
+
+@keyframes radar-sweep-anim {
+  from { transform: translate(110px, 110px) rotate(0deg); }
+  to { transform: translate(110px, 110px) rotate(360deg); }
+}
+
+.radar-sweep-group {
+  animation: radar-sweep-anim 4s linear infinite;
+  pointer-events: none;
+}
+
+.radar-mode-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.radar-range-buttons {
+  display: flex;
+  gap: 4px;
+}
+
+.radar-chip-button {
+  padding: 3px 6px;
+  border: 1px solid rgba(50, 220, 190, 0.22);
+  border-radius: 3px;
+  color: #9cb5be;
+  background: rgba(40, 120, 105, 0.10);
+  font: 500 9px ui-monospace, SFMono-Regular, monospace;
+  cursor: pointer;
+  transition: all 120ms ease;
+}
+
+.radar-chip-button:hover {
+  color: #fff;
+  border-color: rgba(50, 220, 190, 0.5);
+  background: rgba(40, 120, 105, 0.22);
+}
+
+.radar-chip-button.is-active {
+  color: #04181f;
+  background: #39f5bf;
+  border-color: #39f5bf;
+  font-weight: 600;
+}
+
+.radar-readouts {
+  display: grid;
+  gap: 5px;
+  margin-top: 8px;
+  padding: 8px 9px;
+  border-radius: 4px;
+  border: 1px solid rgba(50, 220, 190, 0.16);
+  background: rgba(3, 16, 20, 0.5);
+}
+
+.radar-readout-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.radar-readout-item strong {
+  color: #e5f5f4;
+  font: 500 10px ui-monospace, SFMono-Regular, monospace;
+  white-space: nowrap;
+}
+
+.radar-readout-item small {
+  color: #8da6af;
+  font-size: 8px;
+}
+
+.radar-readout-item .eta-highlight {
+  color: #ffb155;
+  font-weight: 600;
+}
+
+.radar-empty-hint {
+  text-align: center;
+  color: #799a9f;
+  font: 400 9px ui-monospace, SFMono-Regular, monospace;
+  line-height: 1.35;
+  padding: 3px 0;
+}
+
+.radar-preset-section {
+  margin-top: 8px;
+}
+
+.radar-presets-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.preset-button {
+  padding: 4px 2px;
+  border: 1px solid rgba(50, 220, 190, 0.2);
+  border-radius: 3px;
+  color: #9cbcc4;
+  background: rgba(40, 120, 105, 0.08);
+  font: 500 8.5px ui-monospace, monospace;
+  text-align: center;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: all 120ms ease;
+}
+
+.preset-button:hover {
+  color: #eaf8f6;
+  border-color: #39f5bf;
+  background: rgba(40, 120, 105, 0.22);
+}
+
+.preset-button.is-selected {
+  color: #fff;
+  border-color: #ff8833;
+  background: rgba(255, 120, 50, 0.22);
+  box-shadow: 0 0 6px rgba(255, 120, 50, 0.35);
+}
+
+.radar-actions-row {
+  display: flex;
+  gap: 5px;
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(215, 231, 236, 0.12);
+}
+
+.radar-strike-button {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 6px 8px;
+  border: 1px solid rgba(255, 120, 60, 0.35);
+  border-radius: 4px;
+  color: #ffe6d6;
+  background: rgba(255, 100, 40, 0.14);
+  font: 600 9.5px ui-monospace, monospace;
+  cursor: pointer;
+  transition: all 140ms ease;
+}
+
+.radar-strike-button:hover:not(:disabled) {
+  border-color: #ff8844;
+  background: rgba(255, 100, 40, 0.28);
+  box-shadow: 0 0 10px rgba(255, 100, 40, 0.35);
+}
+
+.radar-strike-button:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+.radar-strike-button kbd {
+  min-width: 15px;
+  height: 16px;
+  padding: 0 3px;
+  font-size: 8px;
+  border-color: rgba(255, 180, 130, 0.35);
+  background: rgba(255, 120, 60, 0.15);
+  color: #ffeedd;
+}
+
+.radar-clear-button {
+  padding: 6px 8px;
+  border: 1px solid rgba(215, 231, 236, 0.2);
+  border-radius: 4px;
+  color: #9cb5bd;
+  background: transparent;
+  font: 500 9px ui-monospace, monospace;
+  cursor: pointer;
+}
+
+.radar-clear-button:hover {
+  color: #fff;
+  border-color: rgba(215, 231, 236, 0.45);
+}
+
+.preset-button.is-destroyed {
+  color: #ff8888;
+  border-color: rgba(255, 70, 70, 0.45);
+  background: rgba(80, 20, 20, 0.35);
+  text-decoration: line-through;
+}
+
+.bda-banner {
+  position: absolute;
+  top: 60px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 8px 18px;
+  border-radius: 6px;
+  background: rgba(8, 18, 22, 0.88);
+  border: 1px solid rgba(50, 220, 190, 0.4);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.65), 0 0 16px rgba(50, 220, 190, 0.2);
+  backdrop-filter: blur(8px);
+  z-index: 40;
+  pointer-events: none;
+  animation: bda-slide-in 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.bda-banner.is-radar,
+.bda-banner.is-building {
+  border-color: rgba(255, 80, 40, 0.65);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.65), 0 0 20px rgba(255, 80, 40, 0.35);
+}
+
+.bda-banner.is-water {
+  border-color: rgba(60, 200, 255, 0.65);
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.65), 0 0 20px rgba(60, 200, 255, 0.3);
+}
+
+.bda-eyebrow {
+  font: 700 9px ui-monospace, SFMono-Regular, monospace;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #55fbd5;
+}
+
+.bda-banner.is-radar .bda-eyebrow,
+.bda-banner.is-building .bda-eyebrow {
+  color: #ff7744;
+}
+
+.bda-banner.is-water .bda-eyebrow {
+  color: #60c8ff;
+}
+
+.bda-text {
+  font: 600 13px ui-monospace, SFMono-Regular, monospace;
+  color: #ffffff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+}
+
+@keyframes bda-slide-in {
+  from { opacity: 0; transform: translate(-50%, -12px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}

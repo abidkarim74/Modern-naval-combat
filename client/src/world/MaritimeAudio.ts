@@ -435,6 +435,278 @@ export class MaritimeAudio {
     roar.start(start);
   }
 
+  /** Synthesized tactical radar lock chirp. */
+  soundTargetLock(): void {
+    if (this.disposed || this.status === "muted" || this.status === "unavailable") return;
+    if (this.status === "off" || this.status === "blocked") {
+      void this.setEnabled(true).then(() => {
+        if (this.status === "on") this.soundTargetLock();
+      });
+      return;
+    }
+    const context = this.context;
+    if (!context || !this.master || context.state !== "running") return;
+    const start = context.currentTime;
+    for (const [offset, freq] of [[0, 1850], [0.07, 2460]]) {
+      const osc = context.createOscillator();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, start + offset);
+      osc.frequency.exponentialRampToValueAtTime(freq * 1.15, start + offset + 0.05);
+
+      const gain = context.createGain();
+      gain.gain.setValueAtTime(0.001, start + offset);
+      gain.gain.linearRampToValueAtTime(0.22, start + offset + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + offset + 0.055);
+
+      osc.connect(gain).connect(this.master);
+      osc.onended = () => { osc.disconnect(); gain.disconnect(); this.calls.delete(osc); };
+      this.calls.add(osc);
+      osc.start(start + offset);
+      osc.stop(start + offset + 0.06);
+    }
+  }
+
+  /** Heavy warhead detonation: blast wave shock, low sub-bass thump and rolling explosion roar. */
+  soundMissileDetonation(distance = 300): void {
+    this.soundLandImpact(distance);
+  }
+
+  /**
+   * Water impact: massive hydraulic cavitation thump, water-damped sub-bass shock,
+   * followed by an enormous cascading water spout wash and falling spray roar.
+   */
+  soundWaterImpact(distance = 300): void {
+    if (this.disposed || this.status === "muted" || this.status === "unavailable") return;
+    if (this.status === "off" || this.status === "blocked") {
+      void this.setEnabled(true).then(() => {
+        if (this.status === "on") this.soundWaterImpact(distance);
+      });
+      return;
+    }
+    const context = this.context;
+    if (!context || !this.master || context.state !== "running") return;
+
+    const distFactor = Math.max(0.08, Math.min(1.0, 1.0 / (1.0 + distance * 0.0016)));
+    const duration = 4.2;
+    const start = context.currentTime;
+    const buffer = context.createBuffer(1, Math.ceil(context.sampleRate * duration), context.sampleRate);
+    const samples = buffer.getChannelData(0);
+
+    let low = 0;
+    for (let index = 0; index < samples.length; index++) {
+      const time = index / context.sampleRate;
+      const noise = Math.random() * 2 - 1;
+      low = low * 0.94 + noise * 0.06;
+      // Damped hydraulic cavitation thump (64 Hz down to 22 Hz)
+      const cavitation = Math.sin(time * Math.PI * 2 * (64 - Math.min(1, time * 2) * 42)) * Math.exp(-time * 4.5);
+      // Surging rushing water geyser and falling cascade wash (rises then slow 3-second waterfall decay)
+      const surgeEnvelope = time < 0.28 ? (time / 0.28) : Math.exp(-(time - 0.28) * 0.85);
+      const spray = (noise * 0.45 + low * 1.5) * surgeEnvelope;
+      // Secondary droplets hitting water
+      const splashFroth = Math.sin(time * 85 + noise * 6) * Math.exp(-time * 1.1) * 0.25;
+      samples[index] = cavitation * 0.75 + spray * 0.65 + splashFroth;
+    }
+
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    const filter = context.createBiquadFilter();
+    filter.type = "lowpass";
+    const initialCutoff = Math.max(300, Math.min(2200, 2400 - distance * 0.5));
+    filter.frequency.setValueAtTime(initialCutoff, start);
+    filter.frequency.exponentialRampToValueAtTime(380, start + 0.6);
+    filter.frequency.exponentialRampToValueAtTime(80, start + duration);
+
+    const gain = context.createGain();
+    gain.gain.setValueAtTime(0.001, start);
+    gain.gain.exponentialRampToValueAtTime(1.5 * distFactor, start + 0.04);
+    gain.gain.exponentialRampToValueAtTime(0.7 * distFactor, start + 0.45);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+
+    source.connect(filter).connect(gain).connect(this.master);
+    this.gunshots.add(source);
+    source.onended = () => { source.disconnect(); filter.disconnect(); gain.disconnect(); this.gunshots.delete(source); };
+    source.start(start);
+  }
+
+  /**
+   * Empty land impact: sharp supersonic contact blast crack, low seismic concussion,
+   * ground shockwave thump, and long rolling echoes reverberating across island hills.
+   */
+  soundLandImpact(distance = 300): void {
+    if (this.disposed || this.status === "muted" || this.status === "unavailable") return;
+    if (this.status === "off" || this.status === "blocked") {
+      void this.setEnabled(true).then(() => {
+        if (this.status === "on") this.soundLandImpact(distance);
+      });
+      return;
+    }
+    const context = this.context;
+    if (!context || !this.master || context.state !== "running") return;
+
+    const distFactor = Math.max(0.08, Math.min(1.0, 1.0 / (1.0 + distance * 0.0016)));
+    const duration = 3.8;
+    const start = context.currentTime;
+    const buffer = context.createBuffer(1, Math.ceil(context.sampleRate * duration), context.sampleRate);
+    const samples = buffer.getChannelData(0);
+
+    let low = 0;
+    for (let index = 0; index < samples.length; index++) {
+      const time = index / context.sampleRate;
+      const noise = Math.random() * 2 - 1;
+      low = low * 0.95 + noise * 0.05;
+      // High-pressure initial contact detonation crack (sharp high-frequency snap at t < 0.02)
+      const snap = time < 0.02 ? (noise * 1.8 * (1 - time / 0.02)) : 0;
+      // Ground shock seismic concussion (48 Hz down to 20 Hz)
+      const seismic = Math.sin(time * Math.PI * 2 * (52 - Math.min(1, time) * 28)) * Math.exp(-time * 3.5);
+      // Rolling terrain echo rumble with multi-peak reflections
+      const echo1 = time > 0.18 ? Math.sin((time - 0.18) * 44) * Math.exp(-(time - 0.18) * 1.5) * 0.35 : 0;
+      const echo2 = time > 0.42 ? Math.sin((time - 0.42) * 32) * Math.exp(-(time - 0.42) * 1.2) * 0.25 : 0;
+      const blastRumble = (noise * 0.3 + low * 2.1) * Math.exp(-time * 0.9);
+      samples[index] = snap + seismic * 0.65 + blastRumble + echo1 + echo2;
+    }
+
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    const filter = context.createBiquadFilter();
+    filter.type = "lowpass";
+    const initialCutoff = Math.max(400, Math.min(3200, 3600 - distance * 0.6));
+    filter.frequency.setValueAtTime(initialCutoff, start);
+    filter.frequency.exponentialRampToValueAtTime(260, start + 0.45);
+    filter.frequency.exponentialRampToValueAtTime(48, start + duration);
+
+    const gain = context.createGain();
+    gain.gain.setValueAtTime(0.001, start);
+    gain.gain.exponentialRampToValueAtTime(1.6 * distFactor, start + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.75 * distFactor, start + 0.35);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+
+    source.connect(filter).connect(gain).connect(this.master);
+    this.gunshots.add(source);
+    source.onended = () => { source.disconnect(); filter.disconnect(); gain.disconnect(); this.gunshots.delete(source); };
+    source.start(start);
+  }
+
+  /**
+   * Building impact: violent structural breach detonation, concrete pulverization,
+   * masonry shattering crunch, structural rebar tearing, and falling rubble crash.
+   */
+  soundBuildingImpact(distance = 300): void {
+    if (this.disposed || this.status === "muted" || this.status === "unavailable") return;
+    if (this.status === "off" || this.status === "blocked") {
+      void this.setEnabled(true).then(() => {
+        if (this.status === "on") this.soundBuildingImpact(distance);
+      });
+      return;
+    }
+    const context = this.context;
+    if (!context || !this.master || context.state !== "running") return;
+
+    const distFactor = Math.max(0.08, Math.min(1.0, 1.0 / (1.0 + distance * 0.0016)));
+    const duration = 3.9;
+    const start = context.currentTime;
+    const buffer = context.createBuffer(1, Math.ceil(context.sampleRate * duration), context.sampleRate);
+    const samples = buffer.getChannelData(0);
+
+    let low = 0;
+    for (let index = 0; index < samples.length; index++) {
+      const time = index / context.sampleRate;
+      const noise = Math.random() * 2 - 1;
+      low = low * 0.94 + noise * 0.06;
+      // High-explosive breach concussion
+      const breach = Math.sin(time * Math.PI * 2 * (58 - Math.min(1, time) * 30)) * Math.exp(-time * 3.6);
+      // Masonry crushing and concrete pulverization (crunchy mid-frequency chatter)
+      const crunch = (Math.sin(time * 380 + noise * 14) + Math.sin(time * 720)) * Math.exp(-time * 2.8) * 0.35;
+      // Falling debris and collapsing structural elements
+      const rubble = (noise * 0.4 + low * 1.8) * Math.exp(-time * 0.85);
+      const structuralCreak = time > 0.15 ? Math.sin((time - 0.15) * 88) * Math.exp(-(time - 0.15) * 2.2) * 0.22 : 0;
+      samples[index] = breach * 0.6 + crunch + rubble * 0.7 + structuralCreak;
+    }
+
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    const filter = context.createBiquadFilter();
+    filter.type = "lowpass";
+    const initialCutoff = Math.max(450, Math.min(3400, 3800 - distance * 0.5));
+    filter.frequency.setValueAtTime(initialCutoff, start);
+    filter.frequency.exponentialRampToValueAtTime(320, start + 0.5);
+    filter.frequency.exponentialRampToValueAtTime(55, start + duration);
+
+    const gain = context.createGain();
+    gain.gain.setValueAtTime(0.001, start);
+    gain.gain.exponentialRampToValueAtTime(1.65 * distFactor, start + 0.025);
+    gain.gain.exponentialRampToValueAtTime(0.8 * distFactor, start + 0.4);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+
+    source.connect(filter).connect(gain).connect(this.master);
+    this.gunshots.add(source);
+    source.onended = () => { source.disconnect(); filter.disconnect(); gain.disconnect(); this.gunshots.delete(source); };
+    source.start(start);
+  }
+
+  /**
+   * Radar & military vehicle impact: metallic plate tearing shock, high-frequency
+   * ringing resonance, secondary fuel/ammo cook-off flare pop, and roaring diesel fire wash.
+   */
+  soundRadarImpact(distance = 300): void {
+    if (this.disposed || this.status === "muted" || this.status === "unavailable") return;
+    if (this.status === "off" || this.status === "blocked") {
+      void this.setEnabled(true).then(() => {
+        if (this.status === "on") this.soundRadarImpact(distance);
+      });
+      return;
+    }
+    const context = this.context;
+    if (!context || !this.master || context.state !== "running") return;
+
+    const distFactor = Math.max(0.08, Math.min(1.0, 1.0 / (1.0 + distance * 0.0016)));
+    const duration = 4.0;
+    const start = context.currentTime;
+    const buffer = context.createBuffer(1, Math.ceil(context.sampleRate * duration), context.sampleRate);
+    const samples = buffer.getChannelData(0);
+
+    let low = 0;
+    for (let index = 0; index < samples.length; index++) {
+      const time = index / context.sampleRate;
+      const noise = Math.random() * 2 - 1;
+      low = low * 0.94 + noise * 0.06;
+      // High-frequency metallic ringing resonance (1150 Hz, 1850 Hz, 2400 Hz plate harmonics)
+      const ring = (
+        Math.sin(time * Math.PI * 2 * 1150) * 0.5 +
+        Math.sin(time * Math.PI * 2 * 1850) * 0.35 +
+        Math.sin(time * Math.PI * 2 * 2400) * 0.25
+      ) * Math.exp(-time * 7.5);
+      // Primary explosive slam
+      const slam = Math.sin(time * Math.PI * 2 * (60 - Math.min(1, time) * 32)) * Math.exp(-time * 3.8);
+      // Secondary fuel/ordnance cook-off pop at t = 0.12s
+      const cookOff = (time > 0.11 && time < 0.26)
+        ? Math.sin((time - 0.11) * Math.PI * 2 * 82) * Math.exp(-(time - 0.11) * 8) * 0.75
+        : 0;
+      // Roaring high-pressure fuel fire hiss
+      const flameRoar = (noise * 0.38 + low * 1.6) * Math.exp(-time * 0.9);
+      samples[index] = ring * 0.6 + slam * 0.65 + cookOff + flameRoar * 0.6;
+    }
+
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    const filter = context.createBiquadFilter();
+    filter.type = "lowpass";
+    const initialCutoff = Math.max(500, Math.min(4200, 4500 - distance * 0.5));
+    filter.frequency.setValueAtTime(initialCutoff, start);
+    filter.frequency.exponentialRampToValueAtTime(380, start + 0.45);
+    filter.frequency.exponentialRampToValueAtTime(60, start + duration);
+
+    const gain = context.createGain();
+    gain.gain.setValueAtTime(0.001, start);
+    gain.gain.exponentialRampToValueAtTime(1.6 * distFactor, start + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.75 * distFactor, start + 0.35);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+
+    source.connect(filter).connect(gain).connect(this.master);
+    this.gunshots.add(source);
+    source.onended = () => { source.disconnect(); filter.disconnect(); gain.disconnect(); this.gunshots.delete(source); };
+    source.start(start);
+  }
+
   private soundSynthesizedGunfire(): void {
     const context = this.context;
     if (!context || !this.master || this.status !== "on") return;

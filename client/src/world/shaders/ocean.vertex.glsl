@@ -37,6 +37,12 @@ uniform float wavePhase5;
 uniform vec3 boatPosition;
 uniform float boatHeading;
 uniform float boatSpeed;
+#ifndef WAKE_SURFACE
+uniform vec3 escortPosition0;
+uniform vec3 escortPosition1;
+uniform vec3 escortPosition2;
+uniform vec3 escortPosition3;
+#endif
 #ifdef WAKE_SURFACE
 uniform vec4 waterGrid;
 #endif
@@ -73,8 +79,11 @@ float restingHullDisplacement(vec2 hullXZ) {
   return (meniscus + ripple) * (1.0 - smoothstep(10.0, 16.0, distance));
 }
 
-float shipDisplacement(vec2 worldXZ) {
-  vec2 delta = worldXZ - boatPosition.xz;
+float singleShipDisplacement(vec2 worldXZ, vec2 posXZ) {
+  vec2 delta = worldXZ - posXZ;
+  if (abs(delta.x) > 350.0 || abs(delta.y) > 650.0) {
+    return 0.0;
+  }
   vec2 hullForward = vec2(sin(boatHeading), cos(boatHeading));
   vec2 right = vec2(cos(boatHeading), -sin(boatHeading));
   // Water displaced around the hull persists at rest and keeps its orientation
@@ -98,6 +107,17 @@ float shipDisplacement(vec2 worldXZ) {
   float kelvinHeight = 0.24 * kelvinEnvelope * sin(wakeDistance * 0.38 - abs(across) * 0.29);
   return restingHeight + speedFactor * (0.45 * bowMound + 0.12 * shoulder * sin(along * 0.31 - time * 3.1)
     - 0.16 * transomTrough + kelvinHeight);
+}
+
+float shipDisplacement(vec2 worldXZ) {
+  float disp = singleShipDisplacement(worldXZ, boatPosition.xz);
+#ifndef WAKE_SURFACE
+  disp += singleShipDisplacement(worldXZ, escortPosition0.xz);
+  disp += singleShipDisplacement(worldXZ, escortPosition1.xz);
+  disp += singleShipDisplacement(worldXZ, escortPosition2.xz);
+  disp += singleShipDisplacement(worldXZ, escortPosition3.xz);
+#endif
+  return disp;
 }
 
 void main(void) {

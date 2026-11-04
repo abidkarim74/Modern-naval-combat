@@ -127,6 +127,58 @@ export class BoatSimulation {
     for (let index = 0; index < count; index++) this.integrate(input, dt);
   }
 
+  setInitialPose(x: number, z: number, heading = 0): void {
+    const state = this.state;
+    state.positionX = x;
+    state.previousPositionX = x;
+    state.positionZ = z;
+    state.previousPositionZ = z;
+    state.heading = heading;
+    state.previousHeading = heading;
+    this.updateBuoyancy(FIXED_SIMULATION_STEP, 0);
+    state.previousPositionY = state.positionY;
+    state.previousPitch = state.pitch;
+    state.previousRoll = state.roll;
+  }
+
+  updateStation(
+    targetX: number,
+    targetZ: number,
+    heading: number,
+    forwardSpeed: number,
+    yawRate: number,
+    throttle: number,
+    steering: number,
+    rudderAngleRadians: number,
+    dt = FIXED_SIMULATION_STEP,
+    speed?: number,
+  ): void {
+    if (!Number.isFinite(dt) || dt <= 0) return;
+    const state = this.state;
+    state.previousPositionX = state.positionX;
+    state.previousPositionY = state.positionY;
+    state.previousPositionZ = state.positionZ;
+    state.previousHeading = state.heading;
+    state.previousPitch = state.pitch;
+    state.previousRoll = state.roll;
+
+    state.positionX = targetX;
+    state.positionZ = targetZ;
+    state.heading = heading;
+    state.yawRate = yawRate;
+    state.throttle = throttle;
+    state.steering = steering;
+    state.rudderAngleRadians = rudderAngleRadians;
+    state.forwardSpeed = forwardSpeed;
+    state.speed = speed !== undefined ? speed : Math.abs(forwardSpeed);
+    state.velocityX = forwardSpeed * Math.sin(heading);
+    state.velocityZ = forwardSpeed * Math.cos(heading);
+    state.distanceTraveledMeters += state.speed * dt;
+
+    this.updateBuoyancy(dt, state.elapsedTime + dt);
+    state.elapsedTime += dt;
+  }
+
   private integrate(input: ControlInput, dt: number): void {
     const state = this.state;
     const config = BOAT_SIMULATION_CONFIG;

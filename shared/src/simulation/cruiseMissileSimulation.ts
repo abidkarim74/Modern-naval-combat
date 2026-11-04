@@ -5,7 +5,7 @@ export interface MissileVector {
   z: number;
 }
 
-export type MissileFlightPhase = "boost" | "turn" | "cruise" | "expired";
+export type MissileFlightPhase = "boost" | "turn" | "cruise" | "terminal" | "detonated" | "expired";
 
 export interface CruiseMissileLaunch {
   position: MissileVector;
@@ -14,6 +14,10 @@ export interface CruiseMissileLaunch {
   /** Same convention as BoatSimulation: zero follows +Z, positive turns to +X. */
   headingRadians: number;
   inheritedVelocity: MissileVector;
+  /** Optional target coordinate in world space for radar guidance and terminal strike. */
+  target?: MissileVector;
+  /** Optional surface elevation sampler in world space for terrain/water impact detection. */
+  surfaceSampler?: (x: number, z: number) => number;
 }
 
 export interface CruiseMissileState {
@@ -48,6 +52,8 @@ const MAX_DISTANCE_METERS = 8_000;
  */
 export class CruiseMissileSimulation {
   readonly state: CruiseMissileState;
+  readonly target?: MissileVector;
+  private readonly surfaceSampler?: (x: number, z: number) => number;
   private readonly launchAxis: MissileVector;
   private readonly headingDirection: MissileVector;
   private readonly launchHeight: number;
@@ -60,6 +66,8 @@ export class CruiseMissileSimulation {
     this.headingDirection = { x: Math.sin(heading), y: 0, z: Math.cos(heading) };
     const position = finiteVector(launch.position);
     this.launchHeight = position.y;
+    this.target = launch.target ? finiteVector(launch.target) : undefined;
+    this.surfaceSampler = typeof launch.surfaceSampler === "function" ? launch.surfaceSampler : undefined;
     const inherited = finiteVector(launch.inheritedVelocity, 150);
     this.state = {
       position,
@@ -91,7 +99,7 @@ export class CruiseMissileSimulation {
   }
 
   private isExpired(): boolean {
-    return this.state.phase === "expired";
+    return this.state.phase === "expired" || this.state.phase === "detonated";
   }
 
   private integrate(dt: number): void {
@@ -100,13 +108,57 @@ export class CruiseMissileSimulation {
     if (this.turnStartSeconds === undefined && age >= 1.2 && state.position.y - this.launchHeight >= 55) {
       this.turnStartSeconds = state.ageSeconds;
     }
-    state.phase = this.turnStartSeconds === undefined ? "boost" : age < 6 ? "turn" : "cruise";
+
+    if (this.turnStartSeconds === undefined) {
+      state.phase = "boost";
+    } else if (age < 6) {
+      state.phase = "turn";
+    } else {
+      state.phase = "cruise";
+    }
+
+    let isTerminal = false;
+    if (this.target && age >= 4.0) {
+      const dx = this.target.x - state.position.x;
+      const dz = this.target.z - state.position.z;
+      const horizDist = Math.hypot(dx, dz);
+      const dy = (this.target.y ?? 0) - state.position.y;
+      const totalDist = Math.hypot(dx, dy, dz);
+
+      if (horizDist < 520) {
+        state.phase = "terminal";
+        isTerminal = true;
+      }
+
+      // Detonation on impact at target location or ground surface
+      if (totalDist <= 16 || (horizDist < 45 && dy >= -4 && state.position.y <= (this.target.y ?? 0) + 6)) {
+        state.phase = "detonated";
+        state.boosterBurning = false;
+        state.boosterAttached = false;
+        state.ageSeconds = age;
+        return;
+      }
+    }
+
+    if (this.surfaceSampler && age >= 1.5) {
+      const surfaceY = this.surfaceSampler(state.position.x, state.position.z);
+      if (state.position.y <= surfaceY + 0.5) {
+        state.phase = "detonated";
+        state.boosterBurning = false;
+        state.boosterAttached = false;
+        state.ageSeconds = age;
+        state.position.y = Math.max(state.position.y, surfaceY);
+        return;
+      }
+    }
+
     state.boosterBurning = age < BOOSTER_CUTOFF_SECONDS;
     state.boosterAttached = state.boosterBurning;
     state.wingDeployment = smoothstep(2.5, 4.5, age);
 
     const targetDirection = this.desiredDirection(age);
-    const nextDirection = rotateToward(state.direction, targetDirection, 52 * Math.PI / 180 * dt);
+    const turnRate = (isTerminal ? 85 : 52) * Math.PI / 180 * dt;
+    const nextDirection = rotateToward(state.direction, targetDirection, turnRate);
     copyVector(state.direction, nextDirection);
 
     const velocity = state.velocity;
@@ -156,20 +208,44 @@ export class CruiseMissileSimulation {
 
   private desiredDirection(age: number): MissileVector {
     if (this.turnStartSeconds === undefined) return this.launchAxis;
+
+    let targetHeadingDir = this.headingDirection;
+    let targetHorizDist = Infinity;
+    if (this.target) {
+      const dx = this.target.x - this.state.position.x;
+      const dz = this.target.z - this.state.position.z;
+      targetHorizDist = Math.hypot(dx, dz);
+      if (targetHorizDist > 1e-4) {
+        targetHeadingDir = { x: dx / targetHorizDist, y: 0, z: dz / targetHorizDist };
+      }
+    }
+
     const turnFraction = smoothstep(0, 1.9, age - this.turnStartSeconds);
-    const levelDirection = sphericalInterpolate(this.launchAxis, this.headingDirection, turnFraction);
-    // Damped altitude capture changes forces through the nose target rather
-    // than snapping position to a cruise plane. Capture fades in after the
-    // initial curve, allowing a natural climb, crest, then gradual leveling.
+    const levelDirection = sphericalInterpolate(this.launchAxis, targetHeadingDir, turnFraction);
+
     const capture = smoothstep(2.4, 4.8, age);
-    const desiredVerticalSpeed = clamp((CRUISE_ALTITUDE_METERS - this.state.position.y) * 0.8, -62, 35);
+    const cruiseAlt = this.target ? Math.max(CRUISE_ALTITUDE_METERS, (this.target.y ?? 0) + 50) : CRUISE_ALTITUDE_METERS;
+    const desiredVerticalSpeed = clamp((cruiseAlt - this.state.position.y) * 0.8, -62, 35);
     const pitch = Math.atan2(desiredVerticalSpeed, CRUISE_SPEED_MPS);
     const cruiseDirection = {
-      x: this.headingDirection.x * Math.cos(pitch),
+      x: targetHeadingDir.x * Math.cos(pitch),
       y: Math.sin(pitch),
-      z: this.headingDirection.z * Math.cos(pitch),
+      z: targetHeadingDir.z * Math.cos(pitch),
     };
-    return sphericalInterpolate(levelDirection, cruiseDirection, capture);
+
+    let dir = sphericalInterpolate(levelDirection, cruiseDirection, capture);
+
+    // Terminal dive guidance: smoothly transition from cruise to direct target vector
+    if (this.target && age >= 4.0 && targetHorizDist < 520) {
+      const dy = (this.target.y ?? 0) - this.state.position.y;
+      const dx = this.target.x - this.state.position.x;
+      const dz = this.target.z - this.state.position.z;
+      const directTargetDir = normalize({ x: dx, y: dy, z: dz }, dir);
+      const terminalBlend = 1 - smoothstep(100, 520, targetHorizDist);
+      dir = sphericalInterpolate(dir, directTargetDir, terminalBlend);
+    }
+
+    return dir;
   }
 }
 

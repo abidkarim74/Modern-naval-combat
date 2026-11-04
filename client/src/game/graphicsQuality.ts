@@ -56,4 +56,4 @@ export const GRAPHICS_QUALITY_SETTINGS: Readonly<Record<GraphicsQuality, Graphic
   },
 };
 
-export const DEFAULT_GRAPHICS_QUALITY: GraphicsQuality = "Medium";
+export const DEFAULT_GRAPHICS_QUALITY: GraphicsQuality = "High";
