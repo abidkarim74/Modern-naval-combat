@@ -49,6 +49,7 @@ export class MaritimeAudio {
   private previousListenerZ = 0;
   private volume = .75;
   private enabled = false;
+  private paused = false;
   private activationVersion = 0;
   private turbineGain?: GainNode;
   private turbineTone?: OscillatorNode;
@@ -79,6 +80,11 @@ export class MaritimeAudio {
 
   setVolume(volume: number): void {
     this.volume = Math.max(0, Math.min(1, volume));
+    this.applyVolume();
+  }
+
+  setPaused(paused: boolean): void {
+    this.paused = paused;
     this.applyVolume();
   }
 
@@ -781,11 +787,13 @@ export class MaritimeAudio {
   }
 
   private readonly onFirstInteraction = (event: Event): void => {
+    if (this.paused) return;
     if (event.target instanceof Element && event.target.closest("button, input, select")) return;
     if (this.status === "off" || this.status === "blocked") void this.setEnabled(true);
   };
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
+    if (this.paused) return;
     if (event.target instanceof Element && event.target.closest("input, select, textarea, button, [contenteditable]")) return;
     if (!["w", "a", "s", "d", " ", "arrowup", "arrowdown", "arrowleft", "arrowright", "h", "r", "t"].includes(event.key.toLowerCase())) return;
     this.onFirstInteraction(event);
@@ -796,7 +804,7 @@ export class MaritimeAudio {
 
   private applyVolume(): void {
     if (!this.context || !this.master) return;
-    const level = this.status === "on" && !document.hidden ? this.volume : 0;
+    const level = this.status === "on" && !document.hidden && !this.paused ? this.volume : 0;
     this.master.gain.setTargetAtTime(level, this.context.currentTime, .12);
   }
 

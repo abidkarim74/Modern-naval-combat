@@ -287,23 +287,6 @@ export function TacticalRadar({
                   </g>
                 )}
 
-                {/* Escort Ships in Formation */}
-                {telemetry.formationShips?.map(ship => {
-                  const pt = worldToSvg(ship.position.x, ship.position.z);
-                  if (!pt.inScope) return null;
-                  const shipAngle = headingUp ? ship.headingDegrees - headingDegrees : ship.headingDegrees;
-                  return (
-                    <g
-                      key={ship.id}
-                      transform={`translate(${pt.x}, ${pt.y}) rotate(${shipAngle})`}
-                      className="radar-formation-ship"
-                    >
-                      <line x1={0} y1={0} x2={0} y2={-16} className="radar-heading-line" opacity={0.65} />
-                      <polygon points="0,-6 -3.5,4 0,2 3.5,4" className="radar-ship-symbol" opacity={0.85} />
-                    </g>
-                  );
-                })}
-
                 {/* Destroyer Center Symbol and Heading Line */}
                 <g transform={`translate(${cx}, ${cy}) rotate(${shipHeadingLineAngle})`}>
                   <line x1={0} y1={0} x2={0} y2={-28} className="radar-heading-line" />

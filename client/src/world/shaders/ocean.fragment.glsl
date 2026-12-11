@@ -15,12 +15,6 @@ uniform vec3 boatPosition;
 uniform float boatHeading;
 uniform float boatSpeed;
 uniform float boatYawRate;
-#ifndef WAKE_SURFACE
-uniform vec3 escortPosition0;
-uniform vec3 escortPosition1;
-uniform vec3 escortPosition2;
-uniform vec3 escortPosition3;
-#endif
 uniform vec3 islandCenter;
 uniform vec3 islandRadii;
 uniform vec4 lagoonShape;
@@ -52,8 +46,7 @@ float hullDistance(vec2 hullXZ) {
   return length(max(edge, vec2(0.0))) + min(max(edge.x, edge.y), 0.0);
 }
 
-float singleShipFoam(vec2 p, vec2 posXZ) {
-  vec2 shipDelta = p - posXZ;
+float hullFoam(vec2 p, vec2 shipDelta) {
   float speedFactor = smoothstep(0.4, 12.0, abs(boatSpeed));
   if (speedFactor <= 0.001 || length(shipDelta) >= 580.0) {
     return 0.0;
@@ -123,43 +116,13 @@ void main(void) {
   if (abs(hullXZ.x) < 28.0 && abs(hullXZ.y) < 95.0) {
     waterlineDistance = max(0.0, hullDistance(hullXZ));
   }
-  float minHullDist = length(hullDelta);
-#ifndef WAKE_SURFACE
-  vec2 e0Delta = p - escortPosition0.xz;
-  minHullDist = min(minHullDist, length(e0Delta));
-  vec2 e0XZ = vec2(dot(e0Delta, hullRight), dot(e0Delta, hullForward));
-  if (abs(e0XZ.x) < 28.0 && abs(e0XZ.y) < 95.0) {
-    waterlineDistance = min(waterlineDistance, max(0.0, hullDistance(e0XZ)));
-  }
-
-  vec2 e1Delta = p - escortPosition1.xz;
-  minHullDist = min(minHullDist, length(e1Delta));
-  vec2 e1XZ = vec2(dot(e1Delta, hullRight), dot(e1Delta, hullForward));
-  if (abs(e1XZ.x) < 28.0 && abs(e1XZ.y) < 95.0) {
-    waterlineDistance = min(waterlineDistance, max(0.0, hullDistance(e1XZ)));
-  }
-
-  vec2 e2Delta = p - escortPosition2.xz;
-  minHullDist = min(minHullDist, length(e2Delta));
-  vec2 e2XZ = vec2(dot(e2Delta, hullRight), dot(e2Delta, hullForward));
-  if (abs(e2XZ.x) < 28.0 && abs(e2XZ.y) < 95.0) {
-    waterlineDistance = min(waterlineDistance, max(0.0, hullDistance(e2XZ)));
-  }
-
-  vec2 e3Delta = p - escortPosition3.xz;
-  minHullDist = min(minHullDist, length(e3Delta));
-  vec2 e3XZ = vec2(dot(e3Delta, hullRight), dot(e3Delta, hullForward));
-  if (abs(e3XZ.x) < 28.0 && abs(e3XZ.y) < 95.0) {
-    waterlineDistance = min(waterlineDistance, max(0.0, hullDistance(e3XZ)));
-  }
-#endif
   float restingHullBand = 1.0 - smoothstep(0.0, 9.0, waterlineDistance);
 
   // Catch the gentle waterline rise at rest as well as the moving bow and wake.
   vec3 geometricNormal = normalize(cross(dFdy(vWorldPosition), dFdx(vWorldPosition)));
   if (geometricNormal.y < 0.0) { geometricNormal = -geometricNormal; }
   vec2 geometricSlope = -geometricNormal.xz / max(geometricNormal.y, 0.2);
-  float nearHull = 1.0 - smoothstep(110.0, 320.0, minHullDist);
+  float nearHull = 1.0 - smoothstep(110.0, 320.0, length(hullDelta));
   float displacementNormal = max(restingHullBand * 0.55,
     nearHull * smoothstep(0.4, 12.0, abs(boatSpeed)) * 0.35);
   gradient = mix(gradient, geometricSlope + ripples, displacementNormal);
@@ -277,17 +240,10 @@ void main(void) {
     color = mix(color, contactColor, contact);
   }
 
-  // Strong bubbly hull shading builds with vessel speed for all 5 ships.
-  float totalShipFoam = singleShipFoam(p, boatPosition.xz);
-#ifndef WAKE_SURFACE
-  totalShipFoam = max(totalShipFoam, singleShipFoam(p, escortPosition0.xz));
-  totalShipFoam = max(totalShipFoam, singleShipFoam(p, escortPosition1.xz));
-  totalShipFoam = max(totalShipFoam, singleShipFoam(p, escortPosition2.xz));
-  totalShipFoam = max(totalShipFoam, singleShipFoam(p, escortPosition3.xz));
-#endif
-  if (totalShipFoam > 0.0) {
+  float shipFoam = hullFoam(p, hullDelta);
+  if (shipFoam > 0.0) {
     vec3 shipFoamColor = mix(vec3(.93, .98, 1.0), vec3(.15, .22, .32), nightFactor);
-    color = mix(color, shipFoamColor, min(totalShipFoam, 0.9));
+    color = mix(color, shipFoamColor, min(shipFoam, 0.9));
   }
   float haze = smoothstep(800.0, 4800.0, range);
   color = mix(color, horizon, haze);

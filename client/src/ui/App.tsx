@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createRenderer } from "../engine/createRenderer";
 import type { Renderer, RendererBackend } from "../engine/createRenderer";
 import { GameSession } from "../game/GameSession";
 import type { GameTelemetry } from "../game/GameSession";
+import { GameMenu } from "./GameMenu";
 import { TacticalRadar } from "./TacticalRadar";
 
 type GameStatus =
@@ -36,7 +37,6 @@ const EMPTY_TELEMETRY: GameTelemetry = {
   shipPosition: { x: 0, y: 0, z: 0 },
   radarTarget: null,
   activeMissiles: [],
-  formationShips: [],
 };
 
 export function App() {
@@ -44,6 +44,10 @@ export function App() {
   const sessionRef = useRef<GameSession | undefined>(undefined);
   const [status, setStatus] = useState<GameStatus>({ state: "loading" });
   const [telemetry, setTelemetry] = useState<GameTelemetry>(EMPTY_TELEMETRY);
+  const setPaused = useCallback((paused: boolean) => {
+    sessionRef.current?.setPaused(paused);
+    if (!paused) canvasRef.current?.focus({ preventScroll: true });
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -67,6 +71,7 @@ export function App() {
         const activeRenderer = renderer;
         const activeSession = session;
         activeRenderer.engine.runRenderLoop(() => {
+          if (activeSession.isPaused) return;
           activeSession.update(activeRenderer.engine.getDeltaTime() / 1_000);
           activeSession.scene.render();
         });
@@ -99,7 +104,20 @@ export function App() {
       <canvas
         ref={canvasRef}
         className="render-canvas"
+        tabIndex={0}
         aria-label="Third-person naval sea trial"
+      />
+
+      <GameMenu
+        ready={status.state === "ready"}
+        telemetry={telemetry}
+        onPauseChange={setPaused}
+        onCameraChange={view => sessionRef.current?.setCameraView(view)}
+        onResetIslandView={() => sessionRef.current?.resetIslandView()}
+        onQualityChange={quality => sessionRef.current?.setQuality(quality)}
+        onNightModeChange={enabled => sessionRef.current?.setNightMode(enabled)}
+        onSoundChange={async enabled => { await sessionRef.current?.setSoundEnabled(enabled); }}
+        onVolumeChange={volume => sessionRef.current?.audio.setVolume(volume)}
       />
 
       <TacticalRadar

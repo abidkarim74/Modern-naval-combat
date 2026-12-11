@@ -59,30 +59,6 @@ export interface ImpactAssessment {
   readonly timestamp: number;
 }
 
-export interface FormationShipTelemetry {
-  readonly id: string;
-  readonly name: string;
-  readonly position: { x: number; y: number; z: number };
-  readonly headingDegrees: number;
-}
-
-export interface FormationEscort {
-  readonly id: string;
-  readonly name: string;
-  readonly lateralOffset: number; // Starboard (+), Port (-)
-  readonly longitudinalOffset: number; // Ahead (+), Astern (-)
-  readonly boat: DestroyerVisual;
-  readonly simulation: BoatSimulation;
-  readonly wake: BoatWake;
-}
-
-export const DESTROYER_V_FORMATION = [
-  { id: "escort-port-inner", name: "DDG Escort 1 (Port Inner)", lateralOffset: -80, longitudinalOffset: -110 },
-  { id: "escort-port-outer", name: "DDG Escort 2 (Port Outer)", lateralOffset: -160, longitudinalOffset: -220 },
-  { id: "escort-starboard-inner", name: "DDG Escort 3 (Starboard Inner)", lateralOffset: 80, longitudinalOffset: -110 },
-  { id: "escort-starboard-outer", name: "DDG Escort 4 (Starboard Outer)", lateralOffset: 160, longitudinalOffset: -220 },
-] as const;
-
 export interface GameTelemetry {
   readonly cameraView: CameraView;
   readonly nightMode: boolean;
@@ -104,7 +80,6 @@ export interface GameTelemetry {
   readonly activeMissiles: readonly { position: { x: number; y: number; z: number }; phase: string }[];
   readonly destroyedTargets?: readonly string[];
   readonly lastImpact?: ImpactAssessment | null;
-  readonly formationShips?: readonly FormationShipTelemetry[];
 }
 
 export type TelemetryListener = (telemetry: GameTelemetry) => void;
@@ -121,7 +96,6 @@ export class GameSession {
   private readonly audioListenerForward = new Vector3(0, 0, 1);
   private readonly islandInputScratch: ControlInput = { throttle: 0, steering: 0 };
   private readonly boat: DestroyerVisual;
-  private readonly escorts: readonly FormationEscort[];
   private readonly island: IslandVisual;
   private readonly sky: MaritimeSky;
   private readonly ocean: OceanRenderer;
@@ -141,6 +115,7 @@ export class GameSession {
   private simulationStepCount = 0;
   private lastSimulationTimeMs = 0;
   private cameraView: CameraView = "chase";
+  private paused = false;
   private trackedMissileState: CruiseMissileState | null = null;
   private nightMode = false;
   private radarTarget: RadarTarget | null = null;
@@ -163,20 +138,6 @@ export class GameSession {
     this.scene.imageProcessingConfiguration.exposure = 1.04;
     this.scene.imageProcessingConfiguration.contrast = 1.08;
     this.boat = createDestroyer(this.scene);
-    this.escorts = DESTROYER_V_FORMATION.map(config => {
-      const escortBoat = createDestroyer(this.scene);
-      const escortSim = new BoatSimulation();
-      const escortWake = new BoatWake(this.scene, backend);
-      escortSim.setInitialPose(config.lateralOffset, config.longitudinalOffset, 0);
-      escortBoat.update(escortSim.state, 1);
-      escortBoat.root.computeWorldMatrix(true);
-      return {
-        ...config,
-        boat: escortBoat,
-        simulation: escortSim,
-        wake: escortWake,
-      };
-    });
     this.island = createIsland(this.scene);
     this.missiles = new MissileVls(
       this.scene,
@@ -187,11 +148,10 @@ export class GameSession {
         this.handleMissileDetonation(position, medium, targetName, targetId);
       },
     );
-    const allShipShadowCasters = [
+    this.sky = createMaritimeSky(this.scene, settings, [
       ...this.boat.shadowCasters,
-      ...this.escorts.flatMap(e => e.boat.shadowCasters),
-    ];
-    this.sky = createMaritimeSky(this.scene, settings, [...allShipShadowCasters, ...this.island.shadowCasters]);
+      ...this.island.shadowCasters,
+    ]);
     this.ocean = new OceanRenderer(this.scene, backend, settings, this.sky.sunDirection, this.sky.moonDirection);
     this.ambientSprites = new AmbientSprites(this.scene, settings);
     this.wake = new BoatWake(this.scene, backend);
@@ -308,7 +268,6 @@ export class GameSession {
       this.simulation.update(this.inputScratch, FIXED_SIMULATION_STEP);
       this.simulationMilliseconds += performance.now() - simulationStart;
       this.simulationStepCount += 1;
-      this.updateEscortsSimulation(FIXED_SIMULATION_STEP);
       this.accumulator -= FIXED_SIMULATION_STEP;
       stepsThisFrame += 1;
     }
@@ -327,24 +286,6 @@ export class GameSession {
     this.boat.update(state, interpolation);
     this.boat.root.computeWorldMatrix(true);
 
-    const leadRootPos = this.boat.root.position;
-    const leadHeading = this.boat.root.rotation.y;
-    const forwardX = Math.sin(leadHeading);
-    const forwardZ = Math.cos(leadHeading);
-    const rightX = forwardZ;
-    const rightZ = -forwardX;
-
-    for (const escort of this.escorts) {
-      escort.boat.update(escort.simulation.state, interpolation);
-      // Strictly anchor the escort's rendered position and heading to the lead ship
-      // so all 5 ships move at the exact same speed and stop at the exact same instant
-      const renderX = leadRootPos.x + rightX * escort.lateralOffset + forwardX * escort.longitudinalOffset;
-      const renderZ = leadRootPos.z + rightZ * escort.lateralOffset + forwardZ * escort.longitudinalOffset;
-      escort.boat.root.position.x = renderX;
-      escort.boat.root.position.z = renderZ;
-      escort.boat.root.rotation.y = leadHeading;
-      escort.boat.root.computeWorldMatrix(true);
-    }
     if (launchBank && this.cameraView !== "island") this.launchMissile(launchBank);
     this.missiles.update(frameDelta, state);
     if (this.cameraView === "missile") this.updateMissileCamera(frameDelta);
@@ -376,10 +317,6 @@ export class GameSession {
     // The hull is drawn between the two most recent fixed steps. Use that same
     // smooth clock for the water instead of advancing it in visible 60 Hz jumps.
     const renderTime = Math.max(0, state.elapsedTime - FIXED_SIMULATION_STEP + interpolation * FIXED_SIMULATION_STEP);
-    const escortPositions = this.escorts.map(e => ({
-      x: e.boat.root.position.x,
-      z: e.boat.root.position.z,
-    }));
     this.ocean.update(
       renderTime,
       this.boat.root.position.x,
@@ -388,17 +325,12 @@ export class GameSession {
       this.boat.root.rotation.y,
       state.forwardSpeed,
       state.yawRate,
-      undefined,
-      escortPositions,
     );
     const environmentFocus = this.cameraView === "island" ? this.islandCamera.camera.target : this.boat.root.position;
     this.sky.update(environmentFocus, this.cameraView === "island", renderTime, frameDelta);
     sceneLighting.night = this.sky.nightFactor;
     this.ocean.setNight(this.sky.nightFactor, this.sky.moonDirection);
     this.wake.setNight(this.sky.nightFactor);
-    for (const escort of this.escorts) {
-      escort.wake.setNight(this.sky.nightFactor);
-    }
 
     const strongestGlow = sceneLighting.strongestGlowNear(this.boat.root.position);
     if (
@@ -423,15 +355,6 @@ export class GameSession {
     const activeCameraPos = this.scene.activeCamera?.globalPosition ?? this.camera.position;
     this.wake.update(state, renderTime, activeCameraPos,
       this.boat.root.position, this.boat.root.rotation.y);
-    for (const escort of this.escorts) {
-      escort.wake.update(
-        escort.simulation.state,
-        renderTime,
-        activeCameraPos,
-        escort.boat.root.position,
-        escort.boat.root.rotation.y,
-      );
-    }
     this.audio.update(state, this.ambientSprites.birdAudioSnapshots, listenerPosition, this.audioListenerForward);
 
     this.telemetryAccumulator += frameDelta;
@@ -444,6 +367,22 @@ export class GameSession {
   setQuality(quality: GraphicsQuality): void {
     if (quality === this.qualityValue) return;
     this.applyQuality(quality);
+  }
+
+  get isPaused(): boolean {
+    return this.paused;
+  }
+
+  setPaused(paused: boolean): void {
+    if (this.paused === paused) return;
+    this.paused = paused;
+    this.input.setEnabled(!paused);
+    this.audio.setPaused(paused);
+  }
+
+  async setSoundEnabled(enabled: boolean): Promise<void> {
+    await this.audio.setEnabled(enabled);
+    if (!this.scene.isDisposed) this.publishTelemetry();
   }
 
   setCameraView(view: CameraView): void {
@@ -533,9 +472,6 @@ export class GameSession {
     this.engine.resize();
     this.ocean.setQuality(settings);
     this.wake.setQuality(settings);
-    for (const escort of this.escorts) {
-      escort.wake.setQuality(settings);
-    }
     this.ambientSprites.setQuality(settings);
     this.sky.setQuality(settings, this.cameraView === "island" ? this.island.shadowCasters : this.boat.shadowCasters);
     this.missiles.setQuality(quality);
@@ -623,32 +559,6 @@ export class GameSession {
     this.missileCamera.setTarget(position.add(direction.scale(3)));
   }
 
-  private updateEscortsSimulation(dt: number): void {
-    const lead = this.simulation.state;
-    const forwardX = Math.sin(lead.heading);
-    const forwardZ = Math.cos(lead.heading);
-    const rightX = forwardZ;
-    const rightZ = -forwardX;
-
-    for (const escort of this.escorts) {
-      const targetX = lead.positionX + rightX * escort.lateralOffset + forwardX * escort.longitudinalOffset;
-      const targetZ = lead.positionZ + rightZ * escort.lateralOffset + forwardZ * escort.longitudinalOffset;
-
-      escort.simulation.updateStation(
-        targetX,
-        targetZ,
-        lead.heading,
-        lead.forwardSpeed,
-        lead.yawRate,
-        lead.throttle,
-        lead.steering,
-        lead.rudderAngleRadians,
-        dt,
-        lead.speed,
-      );
-    }
-  }
-
   private readShipControls(): void {
     if (this.cameraView === "island") {
       this.inputScratch.throttle = 0;
@@ -693,16 +603,6 @@ export class GameSession {
       activeMissiles: this.missiles.activeMissilesData.map(m => ({
         position: { x: m.position.x, y: m.position.y, z: m.position.z },
         phase: m.phase,
-      })),
-      formationShips: this.escorts.map(escort => ({
-        id: escort.id,
-        name: escort.name,
-        position: {
-          x: escort.simulation.state.positionX,
-          y: escort.simulation.state.positionY,
-          z: escort.simulation.state.positionZ,
-        },
-        headingDegrees: normalizeHeading(escort.simulation.state.heading),
       })),
     });
     this.simulationMilliseconds = 0;

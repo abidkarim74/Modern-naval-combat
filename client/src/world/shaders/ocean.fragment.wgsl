@@ -16,12 +16,6 @@ uniform boatPosition : vec3<f32>;
 uniform boatHeading : f32;
 uniform boatSpeed : f32;
 uniform boatYawRate : f32;
-#ifndef WAKE_SURFACE
-uniform escortPosition0 : vec3<f32>;
-uniform escortPosition1 : vec3<f32>;
-uniform escortPosition2 : vec3<f32>;
-uniform escortPosition3 : vec3<f32>;
-#endif
 uniform islandCenter : vec3<f32>;
 uniform islandRadii : vec3<f32>;
 uniform lagoonShape : vec4<f32>;
@@ -53,8 +47,7 @@ fn hullDistance(hullXZ: vec2<f32>) -> f32 {
   return length(max(edge, vec2<f32>(0.0))) + min(max(edge.x, edge.y), 0.0);
 }
 
-fn singleShipFoam(p: vec2<f32>, posXZ: vec2<f32>) -> f32 {
-  var shipDelta = p - posXZ;
+fn hullFoam(p: vec2<f32>, shipDelta: vec2<f32>) -> f32 {
   var speedFactor = smoothstep(0.4, 12.0, abs(uniforms.boatSpeed));
   if (speedFactor <= 0.001 || length(shipDelta) >= 580.0) {
     return 0.0;
@@ -123,42 +116,12 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
   if (abs(hullXZ.x) < 28.0 && abs(hullXZ.y) < 95.0) {
     waterlineDistance = max(0.0, hullDistance(hullXZ));
   }
-  var minHullDist = length(hullDelta);
-#ifndef WAKE_SURFACE
-  var e0Delta = p - uniforms.escortPosition0.xz;
-  minHullDist = min(minHullDist, length(e0Delta));
-  var e0XZ = vec2<f32>(dot(e0Delta, hullRight), dot(e0Delta, hullForward));
-  if (abs(e0XZ.x) < 28.0 && abs(e0XZ.y) < 95.0) {
-    waterlineDistance = min(waterlineDistance, max(0.0, hullDistance(e0XZ)));
-  }
-
-  var e1Delta = p - uniforms.escortPosition1.xz;
-  minHullDist = min(minHullDist, length(e1Delta));
-  var e1XZ = vec2<f32>(dot(e1Delta, hullRight), dot(e1Delta, hullForward));
-  if (abs(e1XZ.x) < 28.0 && abs(e1XZ.y) < 95.0) {
-    waterlineDistance = min(waterlineDistance, max(0.0, hullDistance(e1XZ)));
-  }
-
-  var e2Delta = p - uniforms.escortPosition2.xz;
-  minHullDist = min(minHullDist, length(e2Delta));
-  var e2XZ = vec2<f32>(dot(e2Delta, hullRight), dot(e2Delta, hullForward));
-  if (abs(e2XZ.x) < 28.0 && abs(e2XZ.y) < 95.0) {
-    waterlineDistance = min(waterlineDistance, max(0.0, hullDistance(e2XZ)));
-  }
-
-  var e3Delta = p - uniforms.escortPosition3.xz;
-  minHullDist = min(minHullDist, length(e3Delta));
-  var e3XZ = vec2<f32>(dot(e3Delta, hullRight), dot(e3Delta, hullForward));
-  if (abs(e3XZ.x) < 28.0 && abs(e3XZ.y) < 95.0) {
-    waterlineDistance = min(waterlineDistance, max(0.0, hullDistance(e3XZ)));
-  }
-#endif
   var restingHullBand = 1.0 - smoothstep(0.0, 9.0, waterlineDistance);
 
   var geometricNormal = normalize(cross(dpdy(fragmentInputs.vWorldPosition), dpdx(fragmentInputs.vWorldPosition)));
   if (geometricNormal.y < 0.0) { geometricNormal = -geometricNormal; }
   var geometricSlope = -geometricNormal.xz / max(geometricNormal.y, 0.2);
-  var nearHull = 1.0 - smoothstep(110.0, 320.0, minHullDist);
+  var nearHull = 1.0 - smoothstep(110.0, 320.0, length(hullDelta));
   var displacementNormal = max(restingHullBand * 0.55,
     nearHull * smoothstep(0.4, 12.0, abs(uniforms.boatSpeed)) * 0.35);
   gradient = mix(gradient, geometricSlope + ripples, displacementNormal);
@@ -271,16 +234,10 @@ fn main(input: FragmentInputs) -> FragmentOutputs {
     color = mix(color, contactColor, contact);
   }
 
-  var totalShipFoam = singleShipFoam(p, uniforms.boatPosition.xz);
-#ifndef WAKE_SURFACE
-  totalShipFoam = max(totalShipFoam, singleShipFoam(p, uniforms.escortPosition0.xz));
-  totalShipFoam = max(totalShipFoam, singleShipFoam(p, uniforms.escortPosition1.xz));
-  totalShipFoam = max(totalShipFoam, singleShipFoam(p, uniforms.escortPosition2.xz));
-  totalShipFoam = max(totalShipFoam, singleShipFoam(p, uniforms.escortPosition3.xz));
-#endif
-  if (totalShipFoam > 0.0) {
+  let shipFoam = hullFoam(p, hullDelta);
+  if (shipFoam > 0.0) {
     let shipFoamColor = mix(vec3<f32>(.93, .98, 1.0), vec3<f32>(.15, .22, .32), uniforms.nightFactor);
-    color = mix(color, shipFoamColor, min(totalShipFoam, 0.9));
+    color = mix(color, shipFoamColor, min(shipFoam, 0.9));
   }
   var haze = smoothstep(800.0, 4800.0, range);
   color = mix(color, horizon, haze);

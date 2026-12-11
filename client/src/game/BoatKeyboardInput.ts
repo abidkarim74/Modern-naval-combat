@@ -3,6 +3,7 @@ const GAME_KEYS = new Set(["w", "a", "s", "d", "r", "t", "n", " ", "arrowup", "a
 export class BoatKeyboardInput {
   private readonly pressedKeys = new Set<string>();
   private readonly newlyPressedKeys = new Set<string>();
+  private enabled = true;
 
   constructor() {
     window.addEventListener("keydown", this.onKeyDown);
@@ -52,6 +53,11 @@ export class BoatKeyboardInput {
     this.clearKeys();
   }
 
+  setEnabled(enabled: boolean): void {
+    this.enabled = enabled;
+    this.clearKeys();
+  }
+
   dispose(): void {
     window.removeEventListener("keydown", this.onKeyDown);
     window.removeEventListener("keyup", this.onKeyUp);
@@ -63,7 +69,8 @@ export class BoatKeyboardInput {
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     const key = event.key.toLowerCase();
-    if (!GAME_KEYS.has(key) || isTypingTarget(event.target)) return;
+    if (!this.enabled || !GAME_KEYS.has(key) || isTypingTarget(event.target)) return;
+    if (event.repeat && !this.pressedKeys.has(key)) return;
     if ((key === "r" || key === "t") && (event.repeat || event.ctrlKey || event.metaKey || event.altKey)) return;
     if (!this.pressedKeys.has(key)) this.newlyPressedKeys.add(key);
     this.pressedKeys.add(key);
@@ -72,7 +79,7 @@ export class BoatKeyboardInput {
 
   private readonly onKeyUp = (event: KeyboardEvent): void => {
     const key = event.key.toLowerCase();
-    if (!GAME_KEYS.has(key)) return;
+    if (!this.enabled || !GAME_KEYS.has(key)) return;
     this.pressedKeys.delete(key);
     event.preventDefault();
   };

@@ -49,6 +49,131 @@ select { font: inherit; }
   backdrop-filter: blur(14px);
 }
 
+.game-menu-trigger {
+  top: max(24px, env(safe-area-inset-top));
+  right: max(26px, env(safe-area-inset-right));
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 8px 12px 8px 15px;
+  color: #e8f2f4;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.game-menu-trigger:hover:not(:disabled) { border-color: #65dae0; background: #173642; }
+.game-menu-trigger:disabled { opacity: .65; cursor: default; }
+
+.game-menu {
+  width: min(540px, calc(100% - 28px));
+  max-width: none;
+  max-height: calc(100dvh - 28px);
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid rgb(101 218 224 / 40%);
+  border-radius: 12px;
+  background: #0b2230;
+  color: #e8f2f4;
+  box-shadow: 0 28px 90px rgb(4 18 25 / 60%);
+  color-scheme: dark;
+}
+
+.game-menu[open] { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; }
+.game-menu::backdrop { background: rgb(4 16 25 / 65%); }
+
+.game-menu-header { padding: 22px 24px 16px; }
+.game-menu-header h1 { margin: 0; font-size: 24px; font-weight: 600; }
+
+.game-menu-sections {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  margin: 0 24px;
+  padding: 4px;
+  border: 1px solid rgb(215 231 236 / 14%);
+  border-radius: 7px;
+  background: #071a25;
+}
+
+.game-menu button,
+.game-menu select {
+  min-height: 38px;
+  padding: 7px 11px;
+  border: 1px solid rgb(215 231 236 / 23%);
+  border-radius: 5px;
+  color: #e8f2f4;
+  background: #112e3c;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.game-menu .game-menu-sections button { border-color: transparent; background: transparent; }
+.game-menu button:hover:not(:disabled),
+.game-menu select:hover { border-color: #65dae0; }
+.game-menu button[aria-pressed="true"] {
+  border-color: rgb(101 218 224 / 50%);
+  background: #1b4350;
+  color: #c5f6f6;
+}
+.game-menu button:disabled { opacity: .48; cursor: default; }
+
+.game-menu-trigger:focus-visible,
+.game-menu :is(button, select, input):focus-visible { outline: 2px solid #65dae0; outline-offset: 2px; }
+
+.game-menu-content {
+  min-height: 0;
+  padding: 18px 24px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.game-menu-content h2 {
+  margin: 0 0 9px;
+  color: #a6c2cc;
+  font: 600 11px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+.game-camera-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.game-menu .game-camera-reset { margin-top: 8px; }
+.game-menu-content h2:not(:first-child) { margin-top: 20px; }
+
+.game-key-bindings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; margin: 0; }
+.game-key-bindings > div { display: grid; align-content: start; gap: 5px; padding: 8px 0; border-top: 1px solid rgb(215 231 236 / 12%); }
+.game-key-bindings dt { font-size: 12px; }
+.game-key-bindings dd { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; }
+
+.game-settings { display: grid; align-content: start; }
+.game-setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  min-height: 56px;
+  padding: 8px 0;
+  border-bottom: 1px solid rgb(215 231 236 / 12%);
+  font-size: 13px;
+}
+.game-setting-row:last-child { border-bottom: 0; }
+.game-setting-row select { min-width: 112px; }
+.game-volume-control { display: flex; flex: 0 1 185px; align-items: center; gap: 9px; }
+.game-volume-control input { width: 100%; min-width: 0; margin: 0; accent-color: #65dae0; cursor: pointer; }
+.game-volume-control span { min-width: 4ch; text-align: right; font-variant-numeric: tabular-nums; }
+
+.game-menu-footer { display: flex; justify-content: flex-end; padding: 12px 24px 18px; border-top: 1px solid rgb(215 231 236 / 12%); }
+.game-menu .game-resume-button { min-height: 44px; padding-inline: 18px; border-color: #65dae0; color: #071a25; background: #65dae0; font-weight: 700; }
+.game-menu .game-resume-button:hover { background: #89e9ed; }
+
+@media (max-width: 520px) {
+  .game-menu-trigger { top: max(14px, env(safe-area-inset-top)); right: max(14px, env(safe-area-inset-right)); }
+  .game-menu-header, .game-menu-content, .game-menu-footer { padding-inline: 16px; }
+  .game-menu-sections { margin-inline: 16px; }
+  .game-camera-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 .identity-panel {
   top: 24px;
   left: 26px;

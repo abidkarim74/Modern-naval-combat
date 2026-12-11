@@ -31,10 +31,6 @@ const UNIFORM_NAMES = [
   "boatHeading",
   "boatSpeed",
   "boatYawRate",
-  "escortPosition0",
-  "escortPosition1",
-  "escortPosition2",
-  "escortPosition3",
   "islandCenter",
   "islandRadii",
   "lagoonShape",
@@ -48,10 +44,6 @@ const UNIFORM_NAMES = [
 export class OceanRenderer {
   readonly material: ShaderMaterial;
   private readonly boatPosition = new Vector3();
-  private readonly escortPosition0 = new Vector3(0, -100000, 0);
-  private readonly escortPosition1 = new Vector3(0, -100000, 0);
-  private readonly escortPosition2 = new Vector3(0, -100000, 0);
-  private readonly escortPosition3 = new Vector3(0, -100000, 0);
   private readonly firePosition = new Vector3();
   private readonly fireColor = new Vector3(1, 0.45, 0.12);
   private mesh: Mesh;
@@ -88,10 +80,6 @@ export class OceanRenderer {
     this.material.setVector3("sunDirection", this.sunDirection);
     this.material.setVector3("moonDirection", this.moonDirection);
     this.material.setFloat("nightFactor", 0);
-    this.material.setVector3("escortPosition0", this.escortPosition0);
-    this.material.setVector3("escortPosition1", this.escortPosition1);
-    this.material.setVector3("escortPosition2", this.escortPosition2);
-    this.material.setVector3("escortPosition3", this.escortPosition3);
     this.material.setVector3("firePosition", this.firePosition);
     this.material.setVector3("fireColor", this.fireColor);
     this.material.setFloat("fireIntensity", 0);
@@ -129,7 +117,6 @@ export class OceanRenderer {
     speed: number,
     yawRate: number,
     focus?: Vector3,
-    escortPositions?: readonly { x: number; z: number }[],
   ): void {
     // Continuous camera-relative placement removes one-metre geometry jumps.
     // The shader evaluates waves in world space, so their phase remains anchored.
@@ -142,16 +129,6 @@ export class OceanRenderer {
     this.material.setFloat("boatHeading", heading);
     this.material.setFloat("boatSpeed", speed);
     this.material.setFloat("boatYawRate", yawRate);
-    if (escortPositions && escortPositions.length >= 4) {
-      this.escortPosition0.set(escortPositions[0].x, 0, escortPositions[0].z);
-      this.escortPosition1.set(escortPositions[1].x, 0, escortPositions[1].z);
-      this.escortPosition2.set(escortPositions[2].x, 0, escortPositions[2].z);
-      this.escortPosition3.set(escortPositions[3].x, 0, escortPositions[3].z);
-      this.material.setVector3("escortPosition0", this.escortPosition0);
-      this.material.setVector3("escortPosition1", this.escortPosition1);
-      this.material.setVector3("escortPosition2", this.escortPosition2);
-      this.material.setVector3("escortPosition3", this.escortPosition3);
-    }
   }
 
   setQuality(settings: GraphicsQualitySettings): void {

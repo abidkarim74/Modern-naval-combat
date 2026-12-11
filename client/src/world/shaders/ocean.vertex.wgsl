@@ -36,12 +36,6 @@ uniform wavePhase5 : f32;
 uniform boatPosition : vec3<f32>;
 uniform boatHeading : f32;
 uniform boatSpeed : f32;
-#ifndef WAKE_SURFACE
-uniform escortPosition0 : vec3<f32>;
-uniform escortPosition1 : vec3<f32>;
-uniform escortPosition2 : vec3<f32>;
-uniform escortPosition3 : vec3<f32>;
-#endif
 #ifdef WAKE_SURFACE
 uniform waterGrid : vec4<f32>;
 #endif
@@ -78,8 +72,8 @@ fn restingHullDisplacement(hullXZ: vec2<f32>) -> f32 {
   return (meniscus + ripple) * (1.0 - smoothstep(10.0, 16.0, distance));
 }
 
-fn singleShipDisplacement(worldXZ: vec2<f32>, posXZ: vec2<f32>) -> f32 {
-  var delta = worldXZ - posXZ;
+fn shipDisplacement(worldXZ: vec2<f32>) -> f32 {
+  var delta = worldXZ - uniforms.boatPosition.xz;
   if (abs(delta.x) > 350.0 || abs(delta.y) > 650.0) {
     return 0.0;
   }
@@ -106,17 +100,6 @@ fn singleShipDisplacement(worldXZ: vec2<f32>, posXZ: vec2<f32>) -> f32 {
   var kelvinHeight = 0.24 * kelvinEnvelope * sin(wakeDistance * 0.38 - abs(across) * 0.29);
   return restingHeight + speedFactor * (0.45 * bowMound + 0.12 * shoulder * sin(along * 0.31 - uniforms.time * 3.1)
     - 0.16 * transomTrough + kelvinHeight);
-}
-
-fn shipDisplacement(worldXZ: vec2<f32>) -> f32 {
-  var disp = singleShipDisplacement(worldXZ, uniforms.boatPosition.xz);
-#ifndef WAKE_SURFACE
-  disp += singleShipDisplacement(worldXZ, uniforms.escortPosition0.xz);
-  disp += singleShipDisplacement(worldXZ, uniforms.escortPosition1.xz);
-  disp += singleShipDisplacement(worldXZ, uniforms.escortPosition2.xz);
-  disp += singleShipDisplacement(worldXZ, uniforms.escortPosition3.xz);
-#endif
-  return disp;
 }
 
 @vertex
